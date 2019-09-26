@@ -21,6 +21,7 @@ class TiledLargeAreaMapMeasure(Measurement):
         self.settings.New("center_x", dtype=float, unit='%', initial=50)
         self.settings.New("center_y", dtype=float, unit='%', initial=50)
         
+        self.add_operation('Clear All', self.clear_snaps)
         self.add_operation('Snap', self.snap)
         
         self.snaps = []
@@ -195,8 +196,13 @@ class TiledLargeAreaMapMeasure(Measurement):
         # TODO update LQ's in H5
         
         self.new_snap_signal.emit()
-        
+    
+    def clear_snaps(self):
 
+        for snap in self.snaps:
+            self.plot.removeItem(snap['img_item'])
+            
+        self.snaps = []
         
     def on_new_img_scale(self):
         for snap in self.snaps:
@@ -262,14 +268,16 @@ class TiledLargeAreaMapMeasure(Measurement):
         #print(self.name, 'eventFilter', obj, event)
         try:
             if type(event) == QtGui.QKeyEvent:
+                
                 if event.key() == QtCore.Qt.Key_Space:
                     self.snap()
-                    print(event.key(), repr(event.text()))
-        
+                    print(event.key(), repr(event.text()), event.isAutoRepeat())
+                    #event.accept()
+                    #return True
         finally:
             # standard event processing            
             return QtCore.QObject.eventFilter(self,obj, event)
-
+            #return False
 
 class EventProxy(QtCore.QObject):
     def __init__(self, qobj, callback):
