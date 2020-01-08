@@ -30,7 +30,7 @@ class AndorHyperSpec2DScanBase(BaseRaster2DSlowScan):
 
     def pre_scan_setup(self):
         self.andor_ccd_readout.settings['acquire_bg'] = False
-        self.andor_ccd_readout.settings['read_single'] = True
+        self.andor_ccd_readout.settings['continuous'] = False
         self.andor_ccd_readout.settings['save_h5'] = False
         time.sleep(0.01)
     
@@ -38,7 +38,7 @@ class AndorHyperSpec2DScanBase(BaseRaster2DSlowScan):
         print("collect_pixel", pixel_num, k,j,i)
         self.andor_ccd_readout.interrupt_measurement_called = self.interrupt_measurement_called
 
-        self.andor_ccd_readout.settings['read_single'] = True
+        self.andor_ccd_readout.settings['continuous'] = False
         self.andor_ccd_readout.settings['save_h5'] = False
                 
         self.start_nested_measure_and_wait(self.andor_ccd_readout)

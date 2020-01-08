@@ -275,7 +275,7 @@ class AndorHyperSpecASIScan(ASIStage2DScan):
 
     def pre_scan_setup(self):
         self.andor_ccd_readout.settings['acquire_bg'] = False
-        self.andor_ccd_readout.settings['read_single'] = True
+        self.andor_ccd_readout.settings['continuous'] = False
         self.andor_ccd_readout.settings['save_h5'] = False
         time.sleep(0.01)
     
@@ -283,7 +283,7 @@ class AndorHyperSpecASIScan(ASIStage2DScan):
         print("collect_pixel", pixel_num, k,j,i)
         self.andor_ccd_readout.interrupt_measurement_called = self.interrupt_measurement_called
 
-        self.andor_ccd_readout.settings['read_single'] = True
+        self.andor_ccd_readout.settings['continuous'] = False
         self.andor_ccd_readout.settings['save_h5'] = False
         self.andor_ccd_readout.run()
         
