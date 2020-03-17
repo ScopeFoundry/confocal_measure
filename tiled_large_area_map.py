@@ -4,6 +4,7 @@ import pyqtgraph as pg
 import time
 from qtpy import QtCore, QtGui, QtWidgets
 from qtpy.QtCore import Qt
+from ScopeFoundry.helper_funcs import load_qt_ui_file, sibling_path
 
 
 class TiledLargeAreaMapMeasure(Measurement):
@@ -17,9 +18,18 @@ class TiledLargeAreaMapMeasure(Measurement):
         img_scale = self.settings.New("img_scale", dtype=float, unit='um', initial=50.)
         img_scale.add_listener(self.on_new_img_scale)
         
+        lq = self.settings.New("img_opacity", unit="%", dtype=int, initial=100, vmin=0, vmax=100)
+        lq.add_listener(self.on_new_img_opacity)
+
+        lq = self.settings.New("edge_fade", unit="%", dtype=int, initial=10, vmin=0, vmax=100)
+        lq.add_listener(self.on_new_edge_fade)
+
         
+
         self.settings.New("center_x", dtype=float, unit='%', initial=50)
         self.settings.New("center_y", dtype=float, unit='%', initial=50)
+        
+        
         
         self.add_operation('Clear All', self.clear_snaps)
         self.add_operation('Snap', self.snap)
@@ -29,7 +39,18 @@ class TiledLargeAreaMapMeasure(Measurement):
         
     
     def setup_figure(self):
-        self.graph_layout = self.ui= pg.GraphicsLayoutWidget()
+        #self.graph_layout = self.ui= pg.GraphicsLayoutWidget()
+        
+        self.ui = load_qt_ui_file(sibling_path(__file__, "tiled_large_area_map.ui"))
+        
+        self.app.hardware['toupcam'].settings.connected.connect_to_widget(self.ui.camera_connect_checkBox)
+        self.ui.clear_all_pushButton.clicked.connect(self.clear_snaps)
+        self.settings.activation.connect_to_widget(self.ui.run_checkBox)
+        self.ui.snap_pushButton.clicked.connect(self.snap)
+        
+        
+        
+        self.graph_layout = self.ui.graph_layout
         self.plot = self.graph_layout.addPlot()
         self.img_item = pg.ImageItem()
         self.plot.addItem(self.img_item)
@@ -91,7 +112,9 @@ class TiledLargeAreaMapMeasure(Measurement):
     
     
     def update_display(self):
-        self.img_item.setImage(self.im)
+        im_alpha = edge_fade_img(self.im, tukey_alpha=0.01*self.settings['edge_fade'])
+        #print(alpha.shape, self.im.shape)
+        self.img_item.setImage(im_alpha)
         self.img_rect = self.get_current_rect()
         self.img_item.setRect(self.img_rect)
         
@@ -162,9 +185,12 @@ class TiledLargeAreaMapMeasure(Measurement):
 
         snap = dict()
         
-        snap['img_item'] = pg.ImageItem(self.im)
+        snap['img'] = self.im.copy()
+        snap['img_item'] = pg.ImageItem(edge_fade_img(snap['img'], tukey_alpha=0.01*self.settings['edge_fade']))
+        #snap['img_item_bg'] = pg.ImageItem(self.im)
         snap['img_rect'] = self.get_current_rect()
         snap['img_item'].setRect(snap['img_rect'])
+        #snap['img_item_bg'].setRect(snap['img_rect'])
         
         fstage = self.app.hardware['mcl_xyz_stage'] # Fine
         cstage = self.app.hardware['asi_stage'] # Coarse
@@ -177,7 +203,10 @@ class TiledLargeAreaMapMeasure(Measurement):
 
         snap['pos'] = (cx+fx, cy+fy)
         
+        #snap['img_item_bg'].setZValue(-1)
+        #self.plot.addItem(snap['img_item_bg'])
         self.plot.addItem(snap['img_item'])
+        
         self.snaps.append(snap)
         print ("SNAP")
                 
@@ -206,12 +235,24 @@ class TiledLargeAreaMapMeasure(Measurement):
         
     def on_new_img_scale(self):
         for snap in self.snaps:
-            
             x,y = snap['pos']
-
             snap['img_rect'] = self.get_current_rect(x,y)
             snap['img_item'].setRect(snap['img_rect'])
 
+    def on_new_img_opacity(self):
+        op = self.settings['img_opacity']*0.01
+        self.img_item.setOpacity(op)
+        for snap in self.snaps:
+            snap['img_item'].setOpacity(op)
+            
+    def on_new_edge_fade(self):
+        im_alpha = edge_fade_img(self.im, tukey_alpha=0.01*self.settings['edge_fade'])
+        self.img_item.setImage(im_alpha)
+        for snap in self.snaps:
+            im_alpha = edge_fade_img(snap['img'], tukey_alpha=0.01*self.settings['edge_fade'])
+            snap['img_item'].setImage(im_alpha)
+            
+            
     def on_scene_clicked(self, event):
         p = self.plot
         viewbox = p.vb
@@ -319,4 +360,18 @@ class SnapsQTabelModel(QtCore.QAbstractTableModel):
             print("no data", index)
             return None
 
+def edge_fade_img(im, tukey_alpha=0.5):
+    """Converts a Ny x Ny x 3 RGB uint image into an
+    RGBA image with a Tukey window as the alpha channel
+    for fading overlay tiles together.
+    tukey_alpha = 0 -->
+    tukey_alpha = 1 -->
+    """
+    Ny, Nx, _ = im.shape
+    from scipy.signal import tukey
+    alpha_x = tukey(Nx, alpha=tukey_alpha)
+    alpha_y = tukey(Ny, alpha=tukey_alpha)
+    alpha = 255*alpha_x.reshape(1,Nx)*alpha_y.reshape(Ny,1)
+    im_alpha = np.dstack((im, alpha.astype(int)))
+    return im_alpha
     
