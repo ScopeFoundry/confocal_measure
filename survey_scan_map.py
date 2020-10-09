@@ -3,6 +3,7 @@ from ScopeFoundry.helper_funcs import load_qt_ui_file, sibling_path
 import numpy as np
 import pyqtgraph as pg
 import time
+from ScopeFoundry import h5_io
 
             
 class SurveyScanMap(Measurement):
@@ -154,79 +155,95 @@ class SurveyScanMap(Measurement):
         # Define strip size in pixels
         Nx_strip = int(abs(x1-x0) / um_per_px) + Nx
         
+        N_strips = len(y_array)
         
         # Setup HDF5 File
-        # TODO
+        h5file = h5_io.h5_base_file(self.app, measurement=self)
+        M = h5_io.h5_create_measurement_group(self, h5file)
+        M.create_dataset("image_strips", (N_strips, Nx_strip,Ny,Nchan), dtype=np.uint8)
+        M['y_array'] = y_array
+        M.create_dataset("strip_rects", (N_strips, 4), dtype=float)
         
-        for j,y in enumerate(y_array):
-            if self.interrupt_measurement_called:
-                break
-
-            # Create empty strip image
-            img_strip = self.image_strips[j] = np.zeros((Nx_strip,Ny,Nchan), dtype=np.uint8)
-            print("img_strip shape", img_strip.shape)
-            
-            self.strip_rects[j] =(  
-                x0 - S['center_x']*Nx*um_per_px/100,
-                y  - S['center_y']*Ny*um_per_px/100, 
-                um_per_px*Nx_strip,
-                um_per_px*Ny)
-
-            print("strip rect:", self.strip_rects[j])
-            
-            # Move Y
-            cstage.settings['y_target'] = y*1e-3
-            t_start = time.time()
-            while cstage.is_busy_xy():
-                if time.time() - t_start > 1.0:
-                    print("stage took too long to move, fail")
+        
+        try:
+            for j,y in enumerate(y_array):
+                if self.interrupt_measurement_called:
                     break
-
-            # Move to start of line at full speed
-            cstage.settings['speed_xy'] = 5.0 #mm/s
-            cstage.settings['x_target'] = x0*1e-3
-            while cstage.is_busy_xy():
-                if time.time() - t_start > 15.0:
-                    print("stage took too long to move, fail")
-                    break
-            # Settle time
-            time.sleep(0.5)
-
                 
-            # Slow down for stripe scan
-            cstage.settings['speed_xy'] = S['speed']/1000. 
-            speed = 1e3*cstage.settings['speed_xy'] # um/s
-            
-            # Dump buffer of old images
-            self.clear_image_and_timestamp_fifo()
-
-            # Start X-motion
-            print("starting line", j," at ", x0, "traveling to", x1)
-            cstage.settings['x_target'] = x1*1e-3
-            t_start = time.time()
-
-            i = 0 # count of images capture in strip
-            while cstage.is_busy_xy():
-                ts, self.im = self.pop_image_and_timestamp_fifo()
-                if ts is None:
-                    continue
-                self.im = np.flip(self.im.swapaxes(0,1),0)
-
-                #predicted x position:
-                x = x0 + np.sign(x1-x0)*speed*(ts-t_start)                
-
-                ii0 = int( (x - x0) / um_per_px )
-                if not (0 < ii0 < img_strip.shape[0]):
-                    continue
-
-                try:
-                    clip = 300 #int(Nx*0.25)
-                    img_strip[ii0+clip:ii0+Nx-clip,:,:] =\
-                        self.im[clip:-clip,:,:]
-                except Exception as err:
-                    print("skipping image", i,  err)
+                self.set_progress(100*(j+0.5)/N_strips)
+    
+                # Create empty strip image
+                img_strip = self.image_strips[j] = np.zeros((Nx_strip,Ny,Nchan), dtype=np.uint8)
+                #print("img_strip shape", img_strip.shape)
+                
+                self.strip_rects[j] =(  
+                    x0 - S['center_x']*Nx*um_per_px/100,
+                    y  - S['center_y']*Ny*um_per_px/100, 
+                    um_per_px*Nx_strip,
+                    um_per_px*Ny)
+                
+                M['strip_rects'][j] = self.strip_rects[j]
+    
+                #print("strip rect:", self.strip_rects[j])
+                
+                # Move Y
+                cstage.settings['y_target'] = y*1e-3
+                t_start = time.time()
+                while cstage.is_busy_xy():
+                    if time.time() - t_start > 1.0:
+                        print("stage took too long to move, fail")
+                        break
+    
+                # Move to start of line at full speed
+                cstage.settings['speed_xy'] = 5.0 #mm/s
+                cstage.settings['x_target'] = x0*1e-3
+                while cstage.is_busy_xy():
+                    if time.time() - t_start > 15.0:
+                        print("stage took too long to move, fail")
+                        break
+                # Settle time
+                time.sleep(0.5)
+    
                     
-                i+=1
+                # Slow down for stripe scan
+                cstage.settings['speed_xy'] = S['speed']/1000. 
+                speed = 1e3*cstage.settings['speed_xy'] # um/s
+                
+                # Dump buffer of old images
+                self.clear_image_and_timestamp_fifo()
+    
+                # Start X-motion
+                print("starting line", j," at ", x0, "traveling to", x1)
+                cstage.settings['x_target'] = x1*1e-3
+                t_start = time.time()
+    
+                i = 0 # count of images capture in strip
+                while cstage.is_busy_xy():
+                    ts, self.im = self.pop_image_and_timestamp_fifo()
+                    if ts is None:
+                        continue
+                    self.im = np.flip(self.im.swapaxes(0,1),0)
+    
+                    #predicted x position:
+                    x = x0 + np.sign(x1-x0)*speed*(ts-t_start)                
+    
+                    ii0 = int( (x - x0) / um_per_px )
+                    if not (0 < ii0 < img_strip.shape[0]):
+                        continue
+    
+                    try:
+                        clip = 300 #int(Nx*0.25)
+                        img_strip[ii0+clip:ii0+Nx-clip,:,:] =\
+                            self.im[clip:-clip,:,:]
+                    except Exception as err:
+                        print("skipping image", i,  err)
+                        
+                    i+=1
+                
+                # Copy strip to h5    
+                M['image_strips'][j] = self.image_strips[j]
+        finally:
+            h5file.close()
 
             
     def update_display(self):
