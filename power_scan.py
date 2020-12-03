@@ -246,13 +246,14 @@ class PowerScanMeasure(Measurement):
                 
         # loop through power wheel positions and measure active components.
         for ii in range(self.Np):
+            time.sleep(0.5)
             self.ii = ii
             self.settings['progress'] = 100.*ii/self.Np
             if self.interrupt_measurement_called:
                 break
                         
             for hw, Tacq_lq, acq_times_array in self.Tacq_arrays:
-                print("power scan {} of {}, {} acq_times {}".format(ii + 1, self.Np, hw, acq_times_array[ii]))
+                #print("power scan {} of {}, {} acq_times {}".format(ii + 1, self.Np, hw, acq_times_array[ii]))
                 Tacq_lq.update_value(acq_times_array[ii])
 
 
@@ -310,11 +311,14 @@ class PowerScanMeasure(Measurement):
 
                 
             if self.settings['collect_andor_ccd']:
-                self.andor_readout.settings['read_single'] = True            
+                self.andor_readout.settings['continuous'] = False
+                save_h5_state = self.andor_readout.settings['save_h5']
+                self.andor_readout.settings['save_h5'] = False            
                 self.start_nested_measure_and_wait(self.andor_readout)
                 spec = self.andor_readout.get_spectrum()
                 self.spectra.append(spec)
                 self.integrated_spectra.append(spec.sum()) 
+                self.andor_readout.settings['save_h5'] = save_h5_state            
                                 
                                 
             if self.settings['collect_ascom_img']:
