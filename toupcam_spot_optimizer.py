@@ -7,6 +7,7 @@ import pyqtgraph as pg
 import numpy as np
 from scipy.optimize import curve_fit
 from scipy import asarray as ar,exp
+from PyQt5.Qt import QGroupBox
 def gaus(x,a,x0,sigma):
     return a*exp(-(x-x0)**2/(2*sigma**2))
 
@@ -48,7 +49,9 @@ class ToupCamSpotOptimizer(ToupCamLiveMeasure):
                                           'wl', 'NA','fit_gaus',
                                           'spot_px_x','spot_px_y',]
                                 )
-        self.ui.settings_verticalLayout.addWidget(U)
+        spot_optimizer_group_box = QGroupBox("Spot optimizer")
+        spot_optimizer_group_box.setLayout(U.layout())
+        self.ui.settings_verticalLayout.addWidget(spot_optimizer_group_box)
                 
         self.hist_plot = self.graph_layout.addPlot(row=1, col=0)
         self.hist_plot.setMinimumHeight(240)
