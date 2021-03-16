@@ -23,6 +23,9 @@ class SurveyScanApp(BaseMicroscopeApp):
         self.add_hardware(FlirCamHW(self))
         self.add_measurement(FlirCamLiveMeasure(self))
 
+        from ScopeFoundryHW.genicam import GenICamHW, GenICamLiveMeasure
+        self.add_hardware(GenICamHW(self))
+        self.add_measurement(GenICamLiveMeasure(self))
         
         
         self.add_measurement(SurveyScanMap(self))

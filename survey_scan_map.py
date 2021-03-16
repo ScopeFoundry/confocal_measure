@@ -40,7 +40,7 @@ class SurveyScanMap(Measurement):
 
         self.settings.New("camera_exposure", dtype=float, unit="s", spinbox_decimals=6, initial=10e-3, si=True)
 
-        self.settings.New("camera", dtype=str, initial="toupcam", choices=('toupcam', 'flircam'))
+        self.settings.New("camera", dtype=str, initial="toupcam", choices=('toupcam', 'flircam', 'genicam'))
 
         self.settings.New('flip_x', dtype=bool)
         self.settings.New('flip_y', dtype=bool)
@@ -128,6 +128,12 @@ class SurveyScanMap(Measurement):
         elif self.settings['camera'] == 'flircam':
             fcam = self.app.hardware['flircam']
             fcam.settings['connected'] = True
+        elif self.settings['camera'] == 'genicam':
+            gcam = self.app.hardware['genicam']
+            gcam.settings['connected'] = True
+            gcam.ia.start_image_acquisition()
+
+
 
         #fstage = self.app.hardware['mcl_xyz_stage']
         cstage = self.app.hardware['asi_stage']
@@ -174,6 +180,11 @@ class SurveyScanMap(Measurement):
             cam = self.app.hardware['flircam']
             self.im = cam.cam.get_image()
             self.im = self.im.swapaxes(0,1)
+        elif self.settings['camera'] == 'genicam':
+            cam = self.app.hardware['genicam']
+            self.im = cam.fetch_image()
+            self.im = self.im.swapaxes(0,1)
+            
         
         self.im_aspect = self.im.shape[1]/self.im.shape[0]
 
@@ -281,6 +292,10 @@ class SurveyScanMap(Measurement):
                     cam = self.app.hardware['flircam']
                     ts, _ = cam.cam.get_image(return_timestamp=True)
                     t_start = ts*1e-9 # convert from ns -> seconds
+                elif self.settings['camera'] == 'genicam':
+                        cam = self.app.hardware['genicam']
+                        ts, _ = cam.fetch_image(return_timestamp=True)
+                        t_start = ts*1e-9 # convert from ns -> seconds (CHECK!)                    
     
                 i = 0 # count of images capture in strip
                 while cstage.is_busy_xy():
@@ -295,7 +310,13 @@ class SurveyScanMap(Measurement):
                         self.im = np.flip(self.im.swapaxes(0,1))
                         ts = ts*1e-9 # convert from ns -> seconds
                         #time.sleep(0.05)
-                        
+                    elif self.settings['camera'] == 'genicam':
+                        cam = self.app.hardware['genicam']
+                        ts, self.im = cam.fetch_image(return_timestamp=True)
+                        self.im = np.flip(self.im.swapaxes(0,1))
+
+                        ts = ts*1e-9 # convert from ns -> seconds (CHECK!)
+
     
                     #predicted x position:
                     # ts is timestamp of image
@@ -358,6 +379,11 @@ class SurveyScanMap(Measurement):
         finally:
             print("closing h5file", h5file)
             h5file.close()
+            
+            if self.settings['camera'] == 'genicam':
+                cam = self.app.hardware['genicam']
+                cam.ia.stop_image_acquisition()
+
 
             
     def update_display(self):
