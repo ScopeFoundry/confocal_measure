@@ -41,6 +41,7 @@ class ToupCamSpotOptimizer(ToupCamLiveMeasure):
     
         self.settings.New('fit_gaus', bool, initial=False)
         self.settings.New('inv_FWHM', float, initial = 1.0)
+        self.settings.New('max_val', int)
     
     def setup_figure(self):
         ToupCamLiveMeasure.setup_figure(self)
@@ -111,7 +112,9 @@ class ToupCamSpotOptimizer(ToupCamLiveMeasure):
 
 
         #Saturation
-        saturation = im.max()/255.0 #Assumes 8bit depth
+        self.settings['max_val'] = mx = im.max()
+        saturation = mx/255.0 #Assumes 8bit depth
+        
         if saturation==1:
             text = 'Warning: Camera saturated!'
             color = 'r'
