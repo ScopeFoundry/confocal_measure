@@ -31,7 +31,7 @@ class RangedOptimization(Measurement):
             ("picoharp CountRate0", "hardware/hydraharp/count_rate"),
             ("spotoptimizer 1/FWHM", "measure/toupcam_spot_optimizer/inv_FWHM"),
             ("spotoptimizer max value", "measure/toupcam_spot_optimizer/max_val"),
-            ("andor count rate", "measure/andor_ccd_readout/count_rate"),
+            ("andor count rate (cont.)", "measure/andor_ccd_readout/count_rate"),
             ("apd count rate", "hardware/apd_counter/count_rate"),
         ],
         lq_kwargs={"spinbox_decimals": 6, "unit": ""},
@@ -84,6 +84,7 @@ class RangedOptimization(Measurement):
         self.t0 = time.time()
 
         self.z_original, self.z0_coarse, self.z0_fine = 0, 0, 0
+        
 
     def setup_figure(self):
         self.ui = QtWidgets.QWidget()
@@ -95,15 +96,32 @@ class RangedOptimization(Measurement):
         settings_layout = QtWidgets.QHBoxLayout()
         self.layout.addLayout(settings_layout)
 
+        operations_widget =  QtWidgets.QWidget()
+        operationsLayout = QtWidgets.QVBoxLayout()
+        operations_widget.setLayout(operationsLayout)        
+        settings_layout.addWidget(operations_widget)
+        start_pushButton = QtWidgets.QPushButton('Start')
+        start_pushButton.clicked.connect(self.start)
+        operationsLayout.addWidget(start_pushButton)
+        interrupt_pushButton = QtWidgets.QPushButton('Interrupt')
+        interrupt_pushButton.clicked.connect(self.interrupt)
+        operationsLayout.addWidget(interrupt_pushButton)        
+        take_pushButton = QtWidgets.QPushButton('Interrupt and Take')
+        take_pushButton.clicked.connect(self.take_current_optimal)
+        operationsLayout.addWidget(take_pushButton)
+
         settings_layout.addWidget(
             S.New_UI(
-                ["activation", "optimization_quantity", "N_samples", "sampling_period"]
+                ["optimization_quantity", "N_samples", "sampling_period"]
             )
         )
         settings_layout.addWidget(
             S.New_UI(["use_current_z_as_center", "z_center", "z_span", "z_num"])
         )
-        settings_layout.addWidget(S.New_UI(["z_offset", "use_fine_optimization"]))
+        settings_layout.addWidget(
+            S.New_UI(["z_offset", "use_fine_optimization"])
+            )
+        
 
         ## Add plot and plot items
         self.graph_layout = pg.GraphicsLayoutWidget(border=(100, 100, 100))
@@ -167,10 +185,11 @@ class RangedOptimization(Measurement):
         return x / self.settings["N_samples"]
 
     def run(self):
+        self.take_current = False
 
         S = self.settings
         z = self.app.hardware[S["z_hw"]].settings.get_lq(S["z"])
-        z_target = self.app.hardware[S["z_hw"]].settings.get_lq(S["z_target"])
+        z_target = self.app.hardware[S["z_hw"]].settings.get_lq(S["z_target"])        
         self.optimization_lq = self.app.lq_path(S["optimization_quantity"])
 
         # if measurement is interrupted, the z will be set to original pos
@@ -200,8 +219,9 @@ class RangedOptimization(Measurement):
                 break
             z_target.update_value(z)
             self.f_coarse[i] = self.get_optimization_quantity()
-
-        z0_coarse = self.z0_coarse = self.z_coarse[np.argmax(self.f_coarse)]
+            z0 = z0_coarse = self.z0_coarse = self.z_coarse[np.argmax(self.f_coarse)]
+                           
+                
 
         # Repeat fine scan
         self.z_fine = np.linspace(
@@ -222,14 +242,14 @@ class RangedOptimization(Measurement):
                     break
                 z_target.update_value(z)
                 self.f_fine[i] = self.get_optimization_quantity()
-                self.z0_fine = self.z_fine[np.argmax(self.f_fine)]
-            z0 = self.z0_fine
-        else:
-            z0 = self.z0_coarse
+                z0 = self.z0_fine = self.z_fine[np.argmax(self.f_fine)]
 
-        if self.interrupt_measurement_called:
+
+        if self.interrupt_measurement_called and not self.take_current:
             print(self.name, "interrupted, moving to original position")
             z_target.update_value(self.z_original)
+        elif self.interrupt_measurement_called and self.take_current:
+            z_target.update_value(z0 + S["z_offset"])            
         else:
             z_target.update_value(z0 + S["z_offset"])
 
@@ -240,7 +260,7 @@ class RangedOptimization(Measurement):
             self.time_history.append(int((time.time() - self.t0)))
 
             # print history
-            template = "{0:10} {1:8.4} {2:25}"
+            template = "{0:10}, {1:8.4}, {2:25};"
             print(template.format("time [s]", "z0", "optimized quantity"))
             for rec in zip(self.time_history, self.z0_history, self.f_history):
                 print(template.format(*rec))
@@ -251,7 +271,7 @@ class RangedOptimization(Measurement):
 
         S = self.settings
 
-        self.plot.enableAutoRange()
+        #self.plot.enableAutoRange()
         self.plot.setLabels(bottom=S["optimization_quantity"], left="z")
 
         self.plot_line_coarse.setData(self.f_coarse, self.z_coarse)
@@ -264,3 +284,8 @@ class RangedOptimization(Measurement):
 
         self.line_z0_fine.setVisible(S["use_fine_optimization"])
         self.plot_line_fine.setVisible(S["use_fine_optimization"])
+        
+        
+    def take_current_optimal(self):
+        self.take_current = True
+        self.interrupt_measurement_called = True
