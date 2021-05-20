@@ -4,10 +4,9 @@ import time
 from ScopeFoundry import h5_io
 from ScopeFoundry.helper_funcs import sibling_path
 import pyqtgraph as pg
-from matplotlib.backends.qt_compat import QtWidgets
-from ScopeFoundry.logged_quantity import LQRange
-from _operator import pos
+from qtpy import QtWidgets
 import datetime
+from astroid.__pkginfo__ import description
 
 class PowerScanMeasure(Measurement):
     
@@ -85,6 +84,7 @@ class PowerScanMeasure(Measurement):
         self.power_wheel_range.num.connect_to_widget(self.ui.power_wheel_num_doubleSpinBox)
         self.power_wheel_range.step.connect_to_widget(self.ui.power_wheel_step_doubleSpinBox)
         self.power_wheel_range.sweep_type.connect_to_widget(self.ui.sweep_type_comboBox)
+
 
         # Hardware connections
         layout = self.ui.collect_groupBox.layout()
@@ -215,7 +215,7 @@ class PowerScanMeasure(Measurement):
             for hw,Tacq_lq in self.used_hws.items():
                 acq_times_array = self.calc_acq_times_array_const_dose_calibrated(Tacq_lq.val, self.dose_calibration_data)
                 self.Tacq_arrays.append( (hw, Tacq_lq, acq_times_array) )
-                print(hw, 'acquisition time', acq_times_array.sum())
+                #print(hw, 'acquisition time', acq_times_array.sum())
                 self.total_acquisition_time += acq_times_array.sum()
         
         elif self.settings['acq_mode'] == 'manual_acq_times':    
@@ -235,7 +235,7 @@ class PowerScanMeasure(Measurement):
                 self.Tacq_arrays.append( (hw, Tacq_lq, acq_times_array) )
                 self.total_acquisition_time += acq_times_array.sum()      
         
-        print(self.name, self.settings['acq_mode'], 'total_acquisition_time (s)', self.total_acquisition_time)
+        #print(self.name, self.settings['acq_mode'], 'total_acquisition_time (s)', self.total_acquisition_time)
                     
         self.ii = 0
 
@@ -263,7 +263,7 @@ class PowerScanMeasure(Measurement):
             return
         else:
             ETA = datetime.timedelta(seconds=int(self.total_acquisition_time) )
-            self.status = {'title':'Power scan total acquisition time in h:mm:ss {}'.format(str(ETA)), 'color':'g'}
+            self.status = {'title':'ETR {}'.format(str(ETA)), 'color':'g'}
         
         self.move_to_min_pos()
                 
@@ -271,11 +271,13 @@ class PowerScanMeasure(Measurement):
         for ii in range(self.Np):
             self.ii = ii
             self.settings['progress'] = 100.*ii/self.Np
+            self.status = {'title':'ETR {}'.format(str(ETA*(1-ii/self.Np))), 'color':'g'}
+
             if self.interrupt_measurement_called:
                 break
                         
             for hw, Tacq_lq, acq_times_array in self.Tacq_arrays:
-                print("power scan {} of {}, {} acq_times {}".format(ii + 1, self.Np, hw, acq_times_array[ii]))
+                #print("power scan {} of {}, {} acq_times {}".format(ii + 1, self.Np, hw, acq_times_array[ii]))
                 Tacq_lq.update_value(acq_times_array[ii])
 
             # optimize
@@ -287,13 +289,12 @@ class PowerScanMeasure(Measurement):
                 self.pw_target_position.update_value(p)
                 self.optimize_at_opt_pw_pos() 
 
+            #print("moving power wheel to " + str(self.pw_target_position.value) )            
             self.pw_target_position.update_value(self.power_wheel_position[ii])
             time.sleep(0.25)
 
             
             # collect power meter value
-            self.pm_powers[ii]=self.collect_pm_power_data()
-            
             if S['swap_reflector']:
                 self.swap_reflector_and_collect_power(ii)
             else:
@@ -345,7 +346,9 @@ class PowerScanMeasure(Measurement):
 
                 
             if self.settings['collect_andor_ccd']:
-                self.andor_readout.settings['read_single'] = True            
+                #self.andor_readout.settings['read_single'] = True     
+                self.andor_readout.settings['continuous'] = False
+                       
                 self.start_nested_measure_and_wait(self.andor_readout)
                 spec = self.andor_readout.get_spectrum()
                 self.spectra.append(spec)
@@ -416,7 +419,7 @@ class PowerScanMeasure(Measurement):
 
         if self.display_ready:
 
-            ii = self.ii + 1
+            ii = self.ii
             if self.settings['x_axis'] == 'power':
                 X = self.pm_powers[:ii]            
             else:
@@ -451,6 +454,9 @@ class PowerScanMeasure(Measurement):
             if self.settings['collect_apd_counter']:
                 self.plot_lines[jj].setData(X, self.apd_count_rates[:ii])
                 jj += 1 
+                
+                
+            self.power_plot.setLogMode(True,True)
 
         
     def aquire_histogram(self, hw): 
@@ -463,10 +469,10 @@ class PowerScanMeasure(Measurement):
         hw.stop_histogram()
         self.hist_data = np.array(hw.read_histogram_data(clear_after=True))
 
-        print(self.hist_data.shape, hw.hist_slice)
+        #print(self.hist_data.shape, hw.hist_slice)
         hist_data = self.hist_data[hw.hist_slice]
 
-        print('aquire_histogram', hw.name, hist_data.sum())
+        #print('aquire_histogram', hw.name, hist_data.sum())
         return hist_data
 
 
