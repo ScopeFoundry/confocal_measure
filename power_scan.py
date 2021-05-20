@@ -43,6 +43,7 @@ class PowerScanMeasure(Measurement):
         self.settings.New("x_axis", dtype=str, initial='pm_power', 
                                         choices=('power_wheel_positions', 'power'))
         self.settings.New('use_shutter', dtype=bool, initial=True)
+        self.settings.New('swap_reflector', dtype=bool, initial=False)
         self.settings.New('opt_period', int, initial=-1) # has no effect if negative by design
         self.settings.New('opt_pw_pos', int, initial=-1, 
                           description='set -1 to run at current position')
@@ -255,6 +256,8 @@ class PowerScanMeasure(Measurement):
         self.update_display()  
             
     def run(self):
+        S = self.settings
+        
         if len(self.used_hws) == 0: 
             self.status = {'title':'Select a Collection Option and press Start', 'color':'r'}
             return
@@ -291,6 +294,11 @@ class PowerScanMeasure(Measurement):
             # collect power meter value
             self.pm_powers[ii]=self.collect_pm_power_data()
             
+            if S['swap_reflector']:
+                self.swap_reflector_and_collect_power(ii)
+            else:
+                self.pm_powers[ii]=self.collect_pm_power_data()
+                              
             
             # read detectors
             if self.settings['collect_apd_counter']:
@@ -553,5 +561,15 @@ class PowerScanMeasure(Measurement):
         _measure = self.settings['opt_measure']
         measure = self.app.measurements[_measure]
         self.start_nested_measure_and_wait(measure, nested_interrupt=False)
+        
+        
+    def swap_reflector_and_collect_power(self, ii):
+        reflector_pos = self.app.hardware['reflector_wheel'].settings.get_lq('named_position')                                 
+        reflector_pos.update_value('mirror')
+        time.sleep(2)
+        self.pm_powers[ii]=self.collect_pm_power_data()
+        time.sleep(2)
+        reflector_pos.update_value('glass')
+
         
     
