@@ -43,6 +43,10 @@ class PowerScanMeasure(Measurement):
         self.settings.New("x_axis", dtype=str, initial='pm_power', 
                                         choices=('power_wheel_positions', 'power'))
         self.settings.New('use_shutter', dtype=bool, initial=True)
+        self.settings.New('opt_period', int, initial=-1) # has no effect if negative by design
+        self.settings.New('opt_pw_pos', int, initial=-1, 
+                          description='set -1 to run at current position')
+        self.settings.New('opt_measure', str, initial='auto_focus')
         
             
     def setup_figure(self):
@@ -52,7 +56,17 @@ class PowerScanMeasure(Measurement):
         self.settings.x_axis.connect_to_widget(self.ui.x_axis_comboBox)
         self.settings.x_axis.add_listener(self.update_display)
         self.acq_mode.connect_to_widget(self.ui.acq_mode_comboBox)
-        
+
+        self.ui.power_scan_GroupBox.layout().addWidget(QtWidgets.QLabel('optimize period'))
+        period_widget = QtWidgets.QDoubleSpinBox(decimals=0)
+        self.settings.opt_period.connect_to_widget(period_widget)
+        self.ui.power_scan_GroupBox.layout().addWidget(period_widget)
+
+        self.ui.power_scan_GroupBox.layout().addWidget(QtWidgets.QLabel('opt power wheel pos'))
+        opt_pw_pos_widget = QtWidgets.QDoubleSpinBox(decimals=0)
+        self.settings.opt_pw_pos.connect_to_widget(opt_pw_pos_widget)
+        self.ui.power_scan_GroupBox.layout().addWidget(opt_pw_pos_widget)      
+                
         if hasattr(self, 'shutter_open'):
             CB_widget = QtWidgets.QCheckBox('use shutter')
             self.settings.use_shutter.connect_to_widget(CB_widget)
@@ -261,6 +275,14 @@ class PowerScanMeasure(Measurement):
                 print("power scan {} of {}, {} acq_times {}".format(ii + 1, self.Np, hw, acq_times_array[ii]))
                 Tacq_lq.update_value(acq_times_array[ii])
 
+            # optimize
+            if ii % S['opt_period'] == 0 and S['opt_period'] > 0:
+                if S['opt_pw_pos'] != -1:
+                    p = S['opt_pw_pos']
+                else:
+                    p = self.power_wheel_position[ii]    
+                self.pw_target_position.update_value(p)
+                self.optimize_at_opt_pw_pos() 
 
             self.pw_target_position.update_value(self.power_wheel_position[ii])
             time.sleep(0.25)
@@ -520,4 +542,16 @@ class PowerScanMeasure(Measurement):
             t = np.piecewise(x, [x < pos[i], x >= pos[i], x >= pos[i+1]], [0, time[i], 0])
             acq_times_array += t    
         return acq_times_array
+    
+    
+    def optimize_at_opt_pw_pos(self):
+        '''
+        this function is invoked every S['opt_reriod']
+        acquisition after the power is set to S['opt_pw_pos'].
+        can be overwritten for more sophisticated procedures
+        '''
+        _measure = self.settings['opt_measure']
+        measure = self.app.measurements[_measure]
+        self.start_nested_measure_and_wait(measure, nested_interrupt=False)
+        
     
