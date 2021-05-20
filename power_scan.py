@@ -121,6 +121,12 @@ class PowerScanMeasure(Measurement):
         self.pm_powers_after = np.zeros(Np, dtype=float)
         
         self.power_wheel_hw = self.app.hardware['power_wheel']
+        if 'target_position' in self.power_wheel_hw.settings:
+            self.pw_target_position = self.power_wheel_hw.settings.get_lq('target_position')
+        else:
+            self.pw_target_position = self.power_wheel_hw.settings.get_lq('position')
+            
+            
         self.power_wheel_hw.settings['connected'] = True
         self.pm_hw = self.app.hardware['thorlabs_powermeter']
         self.pm_hw.settings['connected'] = True        
@@ -256,8 +262,7 @@ class PowerScanMeasure(Measurement):
                 Tacq_lq.update_value(acq_times_array[ii])
 
 
-            print("moving power wheel to " + str(self.power_wheel_hw.settings['position']) )            
-            self.power_wheel_hw.settings['position'] = self.power_wheel_position[ii]
+            self.pw_target_position.update_value(self.power_wheel_position[ii])
             time.sleep(0.25)
 
             
@@ -436,7 +441,7 @@ class PowerScanMeasure(Measurement):
 
 
     def move_to_min_pos(self):
-        self.power_wheel_hw.settings['position'] = self.settings['power_wheel_min']
+        self.pw_target_position.update_value( self.settings['power_wheel_min'] )
         time.sleep(2.0)
 
     
@@ -476,7 +481,7 @@ class PowerScanMeasure(Measurement):
         print('calibrating dose')
         dose_calibration_data = np.zeros_like(self.power_wheel_position)        
         for ii,pos in enumerate(self.power_wheel_position):
-            self.power_wheel_hw.settings['position'] = pos
+            self.pw_target_position.update_value( pos )
             time.sleep(0.20)
             dose_calibration_data[ii] = self.collect_pm_power_data()
             time.sleep(0.20)
