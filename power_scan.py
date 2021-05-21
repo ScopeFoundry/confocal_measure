@@ -6,7 +6,6 @@ from ScopeFoundry.helper_funcs import sibling_path
 import pyqtgraph as pg
 from qtpy import QtWidgets
 import datetime
-from astroid.__pkginfo__ import description
 
 class PowerScanMeasure(Measurement):
     
