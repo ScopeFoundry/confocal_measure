@@ -14,9 +14,9 @@ class BaseRotationCalibration:
 
     1. display an a live image
     2. has the following methods
-        a) get_current_position
-        b) set_position
-        c) jog_rotation
+        a) get_current_stage_position
+        b) set_stage_position
+        c) jog_rot_z
     3. make sure that this setup (and update_display) functions get called.
     
     see for example
@@ -39,22 +39,22 @@ class BaseRotationCalibration:
         self.settings.New("xc", float, initial=0, spinbox_decimals=6)
         self.settings.New("yc", float, initial=0, spinbox_decimals=6)
         self.settings.New("zc", float, initial=0, spinbox_decimals=6)
-        self.settings.New("angle", float, unit="deg", initial=5.0)
+        self.settings.New("angle_z", float, unit="deg", initial=5.0)
 
         self.end_calibration()        
 
 
-    def get_current_position(self):
+    def get_current_stage_position(self):
         """Override! return x,y,z position (z can be None) """
-        raise NotImplementedError(self.name + " needs a set_position function")
+        raise NotImplementedError(self.name + " needs get_current_stage_position function")
 
-    def set_position(self, x, y, z=None):
+    def set_stage_position(self, x, y, z=None):
         """Override! sets the x,y stage position and z if applicable"""
-        raise NotImplementedError(self.name + " needs a set_position function")
+        raise NotImplementedError(self.name + " needs a set_stage_position function")
 
-    def jog_rotation(self, angle):
-        """Override! turn a motor by an angle by angle"""
-        raise NotImplementedError(self.name + " needs a jog_rotation function")
+    def jog_rot_z(self, angle_z):
+        """Override! turn stage by an angle_z"""
+        raise NotImplementedError(self.name + " needs a jog_rot_z function")
 
     def end_calibration(self):
         self.is_calibrating = False
@@ -77,7 +77,7 @@ class BaseRotationCalibration:
             x0, y0, z0 = self.get_current_position()
             self.positions0 = [x0, y0, z0]
 
-            self.jog_rotation(+180)
+            self.jog_rot_z(+180)
 
             self.rotated = True
 
@@ -107,15 +107,15 @@ class BaseRotationCalibration:
 
             print(xc_new, yc_new, S["xc"], S["yc"])
 
-            self.jog_rotation(-180)
+            self.jog_rot_z(-180)
             self.rotated = False
             self.status = f'{self.N_sample} successful calib pts, step 1/2: choose point on sample and press "rotate" or press "go to center"'
 
     def T(self, dx, dy, dz):
         return np.array([[1, 0, 0, dx], [0, 1, 0, dy], [0, 0, 1, dz], [0, 0, 0, 1]])
 
-    def Rz(self, angle):
-        a = np.radians(angle)
+    def Rz(self, angle_z):
+        a = np.radians(angle_z)
         return np.array(
             [
                 [np.cos(a), np.sin(a), 0, 0],
@@ -125,35 +125,35 @@ class BaseRotationCalibration:
             ]
         )
 
-    def transformation_matrix(self, angle):
-        angle = (
-            int(angle / 360 * 4096) / 4096.0 * 360
+    def transformation_matrix(self, angle_z):
+        angle_z = (
+            int(angle_z / 360 * 4096) / 4096.0 * 360
         )  # Compensating for rounding errors
         dx = self.settings["xc"]
         dy = self.settings["yc"]
         dz = 0
-        M = self.T(dx, dy, dz) @ (self.Rz(0 - angle) @ self.T(-dx, -dy, -dz))
+        M = self.T(dx, dy, dz) @ (self.Rz(0 - angle_z) @ self.T(-dx, -dy, -dz))
         return M
 
-    def rotate_around_current_position(self, angle=None):
-        if angle == None:
-            angle = self.settings["angle"]
-        self.jog_rotation(angle)
+    def rotate_around_current_position(self, angle_z=None):
+        if angle_z == None:
+            angle_z = self.settings["angle_z"]
+        self.jog_rot_z(angle_z)
         x, y, z = self.get_current_position()
         z = 0
-        new_pos = self.new_stage_position(x, y, z, angle)
+        new_pos = self.get_rotated_stage_position(x, y, z, angle_z)
         self.set_position(new_pos[0], new_pos[1], None)
 
-    def new_stage_position(self, x, y, z, angle):
-        M = self.transformation_matrix(angle)
+    def get_rotated_stage_position(self, x, y, z, angle_z):
+        M = self.transformation_matrix(angle_z)
         current_pos = np.array([x, y, z, 1])
         new_pos = M @ current_pos
         return new_pos
 
-    def generate_stage_positions(self, x, y, z, angles=[0, 1, 2]):
+    def generate_stage_positions(self, x, y, z, angle_zs=[0, 1, 2]):
         positions = []
-        for angle in angles:
-            positions.append(self.new_stage_position(x, y, z, angle))
+        for angle_z in angle_zs:
+            positions.append(self.get_rotated_stage_position(x, y, z, angle_z))
         return positions
 
     def move_to_center(self):
