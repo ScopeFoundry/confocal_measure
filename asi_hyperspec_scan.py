@@ -36,7 +36,8 @@ class ASIHyperSpec2DScan(ASIStage2DScan):
         
     def pre_scan_setup(self):
         self.settings.save_h5.change_readonly(True)
-        self.spec.settings['bg_subtract'] = False
+        if 'bg_subtract' in self.spec.settings:
+            self.spec.settings['bg_subtract'] = False
         self.spec.settings['continuous'] = False
         self.spec.settings['save_h5'] = False
         time.sleep(0.01)
@@ -69,6 +70,7 @@ class ASIHyperSpec2DScan(ASIStage2DScan):
         t = self.time_array[pixel_num] = time.time()
         print('time', t)
         spec = np.array(self.spec.spectrum)
+        print(f"collect_pixel, {pixel_num}, {k}, {j}, {i}, {spec.shape}")
         self.spec_map[k,j,i,:] = spec
         self.spec_map_h5[k,j,i,:] = spec
         s = self.display_image_map[k,j,i] = spec.sum()
@@ -80,7 +82,7 @@ class ASIHyperSpec2DScan(ASIStage2DScan):
         self.ui.setWindowTitle(self.name)
 
     def update_time(self):
-        if self.settings['running'] and hasattr(self, 'time_array'):
+        if ('run' in self.settings['run_state']) and hasattr(self, 'time_array'):
             
             if self.time_array[2] != 0:
                 print(len(self.time_array))
@@ -225,7 +227,7 @@ class ASIHyperSpec3DScan(ASIStage3DScan):
         self.settings.v_center.update_value(new_val=self.stage.settings.y_position.val)
     
     def update_time(self):
-        if self.settings['running'] and hasattr(self, 'time_array'):
+        if ('run' in self.settings['run_state']) and hasattr(self, 'time_array'):
             if self.time_array[0] != 0:
                 px_times = np.diff(self.time_array)
                 num_px = len(np.nonzero(px_times)[0])
