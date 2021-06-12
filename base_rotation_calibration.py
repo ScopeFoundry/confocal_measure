@@ -6,6 +6,7 @@ Created on Jun 8, 2021
 import numpy as np
 from qtpy import QtCore
 from ScopeFoundryHW.flircam.flircam_live_measure import FlirCamLiveMeasure
+import time
 
 
 class BaseRotationCalibration:
@@ -33,7 +34,7 @@ class BaseRotationCalibration:
         self.add_operation("move_to_center", self.move_to_center)
         self.add_operation(
             "rotate around current pos",
-            lambda: self.rotate_around_current_position(None),
+            lambda: self.rotate_around_current_position(None)
         )
 
         self.settings.New("xc", float, initial=0, spinbox_decimals=6)
@@ -74,7 +75,7 @@ class BaseRotationCalibration:
         S = self.settings
 
         if not self.rotated:
-            x0, y0, z0 = self.get_current_position()
+            x0, y0, z0 = self.get_current_stage_position()
             self.positions0 = [x0, y0, z0]
 
             self.jog_rot_z(+180)
@@ -86,11 +87,11 @@ class BaseRotationCalibration:
                 self.status = "guessing target position based on xc, yc"
                 dx = S["xc"] - x0
                 dy = S["yc"] - y0
-                self.set_position(S["xc"] + dx, S["yc"] + dy)
+                self.set_stage_position(S["xc"] + dx, S["yc"] + dy)
 
             self.status = 'rotated, Find same point again on sample and press "rotate"'
         else:
-            x1, y1, z1 = self.get_current_position()
+            x1, y1, z1 = self.get_current_stage_position()
             x0, y0, z0 = self.positions0
 
             self.N_sample += 1
@@ -126,9 +127,7 @@ class BaseRotationCalibration:
         )
 
     def transformation_matrix(self, angle_z):
-        angle_z = (
-            int(angle_z / 360 * 4096) / 4096.0 * 360
-        )  # Compensating for rounding errors
+        angle_z = int(angle_z / 360 * 4096) / 4096.0 * 360 # Compensating for rounding errors
         dx = self.settings["xc"]
         dy = self.settings["yc"]
         dz = 0
@@ -139,15 +138,19 @@ class BaseRotationCalibration:
         if angle_z == None:
             angle_z = self.settings["angle_z"]
         self.jog_rot_z(angle_z)
-        x, y, z = self.get_current_position()
+        x, y, z = self.get_current_stage_position()
         z = 0
         new_pos = self.get_rotated_stage_position(x, y, z, angle_z)
-        self.set_position(new_pos[0], new_pos[1], None)
+        self.set_stage_position(new_pos[0], new_pos[1], None)
+        print('go around current position new pos', new_pos)
+
+        return new_pos
 
     def get_rotated_stage_position(self, x, y, z, angle_z):
         M = self.transformation_matrix(angle_z)
         current_pos = np.array([x, y, z, 1])
         new_pos = M @ current_pos
+        print(new_pos)
         return new_pos
 
     def generate_stage_positions(self, x, y, z, angle_zs=[0, 1, 2]):
@@ -158,7 +161,7 @@ class BaseRotationCalibration:
 
     def move_to_center(self):
         S = self.settings
-        self.set_position(S["xc"], S["yc"])
+        self.set_stage_position(S["xc"], S["yc"])
 
     def update_display(self):
         self.plot.setTitle(self.status)
