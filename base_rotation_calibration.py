@@ -18,9 +18,9 @@ class BaseRotationCalibration:
         a) get_current_stage_position
         b) set_stage_position
         c) jog_rot_z
-    3. make sure that this setup (and update_display) functions get called.
+    3. make sure that this setup functions get called.
     
-    see for example
+    see ir_microscope/measurements/stage_live_cam for an example
     """
     
     name = 'rotation_calibration'
@@ -66,7 +66,7 @@ class BaseRotationCalibration:
         self.rotated = False
         self.is_calibrating = True
         self.status = 'step 1/2: choose point on sample and press "rotate"'
-        self.settings["crosshairs"] = True
+        #self.settings["crosshairs"] = True
 
     def rotate(self):
         if not self.is_calibrating:
@@ -162,6 +162,3 @@ class BaseRotationCalibration:
     def move_to_center(self):
         S = self.settings
         self.set_stage_position(S["xc"], S["yc"])
-
-    def update_display(self):
-        self.plot.setTitle(self.status)
