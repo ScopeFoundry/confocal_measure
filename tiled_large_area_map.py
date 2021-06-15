@@ -13,6 +13,14 @@ class TiledLargeAreaMapMeasure(Measurement):
     
     new_snap_signal = QtCore.Signal()
     
+    def __init__(self, app, name=None, fine_stage_name = 'mcl_xyz_stage', coarse_stage_name='asi_stage'):
+        Measurement.__init__(self, app, name=name)
+        
+        self.fine_stage_name = fine_stage_name
+        self.coarse_stage_name = coarse_stage_name
+        
+        
+    
     def setup(self):
         
         img_scale = self.settings.New("img_scale", dtype=float, unit='um', initial=50.)
@@ -36,6 +44,12 @@ class TiledLargeAreaMapMeasure(Measurement):
         
         self.snaps = []
         
+        
+        if self.fine_stage_name:
+            self.fstage = self.app.hardware[self.fine_stage_name]
+        if self.coarse_stage_name:
+            self.cstage = self.app.hardware[self.coarse_stage_name]
+
         
     
     def setup_figure(self):
@@ -75,8 +89,8 @@ class TiledLargeAreaMapMeasure(Measurement):
         self.current_stage_pos_arrow.setZValue(1001)
         self.plot.addItem(self.current_stage_pos_arrow)
         
-        fstage = self.app.hardware['mcl_xyz_stage']
-        cstage = self.app.hardware['asi_stage']
+        fstage = self.fstage
+        cstage = self.cstage
 
         fstage.settings.x_position.updated_value.connect(self.update_arrow_pos, QtCore.Qt.UniqueConnection)
         fstage.settings.y_position.updated_value.connect(self.update_arrow_pos, QtCore.Qt.UniqueConnection)
@@ -89,8 +103,8 @@ class TiledLargeAreaMapMeasure(Measurement):
     def update_arrow_pos(self):
         x,y = self.get_current_stage_position()
         
-        fstage = self.app.hardware['mcl_xyz_stage']
-        cstage = self.app.hardware['asi_stage']
+        fstage = self.fstage
+        cstage = self.cstage
         
         fx, fy = fstage.settings['x_position'] , fstage.settings['y_position']
         cx, cy = 1e3*cstage.settings['x_position'] , 1e3*cstage.settings['y_position']
