@@ -152,9 +152,10 @@ class _TiledLargeAreaMapMeasure(Measurement):
     def update_arrow_pos(self):
         x, y, z = self.get_current_stage_position()
         self.current_stage_pos_arrow.setPos(x, y)
-
+        
+        
         if self.fx_max != None:
-            x0, y0 = self.get_current_coarse_stage_position()
+            x0, y0, z0 = self.get_current_coarse_stage_position()
             x1 = x0 + self.fx_max
             y1 = y0 + self.fy_max
 
