@@ -60,7 +60,6 @@ class _TiledLargeAreaMapMeasure(Measurement):
     def setup_figure(self):
         self.ui = load_qt_ui_file(sibling_path(__file__, "tiled_large_area_map.ui"))
 
-        self.app.hardware['toupcam'].settings.connected.connect_to_widget(self.ui.camera_connect_checkBox)
         self.ui.clear_all_pushButton.clicked.connect(self.clear_snaps)
         self.settings.activation.connect_to_widget(self.ui.run_checkBox)
         self.ui.snap_pushButton.clicked.connect(self.snap)
@@ -103,6 +102,7 @@ class _TiledLargeAreaMapMeasure(Measurement):
         self.fine_stage_border_plotline = self.plot.plot([0, 1, 1, 0, 0], [0, 0, 1, 1, 0], pen='r')
 
         self.set_cam_hw()
+        self.cam_hw.settings.connected.connect_to_widget(self.ui.camera_connect_checkBox)        
         self.set_fine_max_position()
 
     def get_current_coarse_stage_position(self):
@@ -256,7 +256,7 @@ class _TiledLargeAreaMapMeasure(Measurement):
         snap['coarse_pos'] = (cx, cy,)
 
         fx, fy, fz = self.get_current_fine_stage_position()
-        snap['coarse_pos'] = (fx, fy,)
+        snap['fine_pos'] = (fx, fy,)
 
         x, y, z = self.get_current_stage_position()
         snap['pos'] = (x, y,)
@@ -335,7 +335,7 @@ class _TiledLargeAreaMapMeasure(Measurement):
             print('Ctrl+Click', 'double click')
             self.move_fine_stage_delta(dx, dy, 0)
             if self.get_current_fine_stage_position() == (0, 0, 0):
-                print('Warning ')
+                print('Warning: get_current_fine_stage_position not defined')
 
     def graph_layout_event_filter(self, obj, event):
         # print(self.name, 'eventFilter', obj, event)
@@ -424,10 +424,10 @@ class _Flircam:
         self.cam_hw = self.app.hardware['flircam']
 
     def get_rgb_image(self):
-        if not self.hw.img_buffer:
+        if not self.cam_hw.img_buffer:
             return False
         else:
-            return self.hw.img_buffer.pop(0).copy()
+            return self.cam_hw.img_buffer.pop(0).copy()
 
 
 
