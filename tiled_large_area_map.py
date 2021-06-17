@@ -315,7 +315,7 @@ class _TiledLargeAreaMapMeasure(Measurement):
             return
 
         pt = viewbox.mapSceneToView(pos)
-        print("on_scene_clicked", pt.x(), pt.y())
+        #print("on_scene_clicked", pt.x(), pt.y())
 
         x = pt.x()
         y = pt.y()
@@ -427,7 +427,8 @@ class _Flircam:
         if not self.cam_hw.img_buffer:
             return False
         else:
-            return self.cam_hw.img_buffer.pop(0).copy()
+            img = self.cam_hw.img_buffer.pop(0).copy()
+            return img
 
 
 
