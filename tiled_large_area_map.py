@@ -61,7 +61,6 @@ class _TiledLargeAreaMapMeasure(Measurement):
     def setup_figure(self):
         self.ui = load_qt_ui_file(sibling_path(__file__, "tiled_large_area_map.ui"))
 
-        self.app.hardware['toupcam'].settings.connected.connect_to_widget(self.ui.camera_connect_checkBox)
         self.ui.clear_all_pushButton.clicked.connect(self.clear_snaps)
         self.settings.activation.connect_to_widget(self.ui.run_checkBox)
         self.ui.snap_pushButton.clicked.connect(self.snap)
@@ -104,6 +103,7 @@ class _TiledLargeAreaMapMeasure(Measurement):
         self.fine_stage_border_plotline = self.plot.plot([0, 1, 1, 0, 0], [0, 0, 1, 1, 0], pen='r')
 
         self.set_cam_hw()
+        self.cam_hw.settings.connected.connect_to_widget(self.ui.camera_connect_checkBox)        
         self.set_fine_max_position()
 
     def get_current_coarse_stage_position(self):
@@ -153,9 +153,10 @@ class _TiledLargeAreaMapMeasure(Measurement):
     def update_arrow_pos(self):
         x, y, z = self.get_current_stage_position()
         self.current_stage_pos_arrow.setPos(x, y)
-
+        
+        
         if self.fx_max != None:
-            x0, y0 = self.get_current_coarse_stage_position()
+            x0, y0, z0 = self.get_current_coarse_stage_position()
             x1 = x0 + self.fx_max
             y1 = y0 + self.fy_max
 
@@ -324,7 +325,7 @@ class _TiledLargeAreaMapMeasure(Measurement):
             return
 
         pt = viewbox.mapSceneToView(pos)
-        print("on_scene_clicked", pt.x(), pt.y())
+        #print("on_scene_clicked", pt.x(), pt.y())
 
         x = pt.x()
         y = pt.y()
@@ -344,7 +345,7 @@ class _TiledLargeAreaMapMeasure(Measurement):
             print('Ctrl+Click', 'double click')
             self.move_fine_stage_delta(dx, dy, 0)
             if self.get_current_fine_stage_position() == (0, 0, 0):
-                print('Warning ')
+                print('Warning: get_current_fine_stage_position not defined')
 
     def graph_layout_event_filter(self, obj, event):
         # print(self.name, 'eventFilter', obj, event)
@@ -433,10 +434,11 @@ class _Flircam:
         self.cam_hw = self.app.hardware['flircam']
 
     def get_rgb_image(self):
-        if not self.hw.img_buffer:
+        if not self.cam_hw.img_buffer:
             return False
         else:
-            return self.hw.img_buffer.pop(0).copy()
+            img = self.cam_hw.img_buffer.pop(0).copy()
+            return img
 
 
 class _ASIStage:
