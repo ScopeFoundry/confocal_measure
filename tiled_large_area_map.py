@@ -54,7 +54,6 @@ class _TiledLargeAreaMapMeasure(Measurement):
         self.settings.New('survey_scan_activated', bool, initial=False)
         self.settings.New('survey_scan_Nh', initial=2, dtype=int)
         self.settings.New('survey_scan_Nv', initial=3, dtype=int)
-        self.settings.New('survey_scan_shift', float, initial=60, unit='%')
 
         self.snaps = []
 
@@ -235,20 +234,23 @@ class _TiledLargeAreaMapMeasure(Measurement):
 
         Nh, Nv = int(S['survey_scan_Nh']), int(S['survey_scan_Nv'])
 
-        x0, y0, z0 = self.get_current_stage_position()
+        x0, y0, _ = self.get_current_stage_position()
 
-        dh = S["img_scale"] * S['survey_scan_shift'] / 100
+        dh = S["img_scale"] * (100 - S['edge_fade']) / 100
         dv = dh * self.im_aspect
-        
+
         for i in range(Nh):
+            x, y = x0 + (i - Nh / 2) * dh , y0
+            self.set_coarse_stage_position(x, y)
+            time.sleep(1.5)
             for j in range(Nv):
                 if self.interrupt_measurement_called or self.settings['survey_scan_activated'] == False:
                     self.settings['survey_scan_activated'] = False
                     self.interrupt_measurement_called = False
                     break
-                x, y = x0 + (i - Nh // 2) * dh , y0 + (j - Nv // 2) * dv
+                x, y = x0 + (i - Nh / 2) * dh , y0 + (j - Nv / 2) * dv
                 self.set_coarse_stage_position(x, y)
-                time.sleep(1)
+                time.sleep(0.5)
                 self.snap()
 
     def snap(self):
@@ -262,7 +264,7 @@ class _TiledLargeAreaMapMeasure(Measurement):
         snap['img_item'].setRect(snap['img_rect'])
         # snap['img_item_bg'].setRect(snap['img_rect'])
 
-        cx, cy, cy = self.get_current_coarse_stage_position()
+        cx, cy, cz = self.get_current_coarse_stage_position()
         snap['coarse_pos'] = (cx, cy,)
 
         fx, fy, fz = self.get_current_fine_stage_position()
@@ -337,12 +339,12 @@ class _TiledLargeAreaMapMeasure(Measurement):
 
         # Move coarse stage
         if  event.modifiers() == QtCore.Qt.ShiftModifier and event.double():
-            print('Shift+Click', 'double click')
+            # print('Shift+Click', 'double click')
             self.move_coarse_stage_delta(dx, dy, 0)
 
         # Move fine stage
         if  event.modifiers() == QtCore.Qt.ControlModifier and event.double():
-            print('Ctrl+Click', 'double click')
+            # print('Ctrl+Click', 'double click')
             self.move_fine_stage_delta(dx, dy, 0)
             if self.get_current_fine_stage_position() == (0, 0, 0):
                 print('Warning: get_current_fine_stage_position not defined')
