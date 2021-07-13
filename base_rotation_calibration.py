@@ -98,6 +98,7 @@ class BaseRotationCalibration:
 
             xc_new = (x1 + x0) / 2
             yc_new = (y1 + y0) / 2
+            
 
             if self.N_sample == 1:
                 S["xc"] = xc_new
@@ -110,7 +111,7 @@ class BaseRotationCalibration:
 
             self.jog_rot_z(-180)
             self.rotated = False
-            self.status = f'{self.N_sample} successful calib pts, step 1/2: choose point on sample and press "rotate" or press "go to center"'
+            self.status = f'{self.N_sample} successful calib pts, step 1/2: choose point on sample and press "rotate around current pos" or press "go to center"'
 
     def T(self, dx, dy, dz):
         return np.array([[1, 0, 0, dx], [0, 1, 0, dy], [0, 0, 1, dz], [0, 0, 0, 1]])
