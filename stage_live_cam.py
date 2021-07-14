@@ -59,6 +59,7 @@ class StageLiveCam:
         self.plot.scene().sigMouseClicked.connect(self.on_scene_clicked)
         self.graph_layout_eventProxy = EventProxy(self.graph_layout, self.graph_layout_event_filter)
 
+        #flircam already creates crosshairs, having this as well causes view all to not work properly (doesn't center on image)
         self.crosshairs = [pg.InfiniteLine(movable=False, angle=90, pen=(255, 0, 0, 200)),
                            pg.InfiniteLine(movable=False, angle=0, pen=(255, 0, 0, 200))]
         for ch in self.crosshairs:
@@ -107,15 +108,28 @@ class StageLiveCam:
         return img
 
     def update_display(self):
-        self.img = img = self.get_image()
+        '''self.img = img = self.get_image()
         if type(img) == bool:
             return
 
         self.img_item.setImage(img)
-        self.img = img
-
-        if not self.settings['auto_level']:
-            self.img_item.setLevels((0, 255))
+        self.img = img'''
+        
+        
+        
+        #taken from flircam update display, faster implementation
+        self.display_update_period = 0.01
+        self.im = im = self.get_rgb_image()
+        if type(im)==bool:
+            return
+        self.img_item.setImage(np.flip(im.swapaxes(0,1), 0), autoLevels=self.settings['auto_level'])
+        
+        
+        
+        
+        #slows down program significantly
+        #if not self.settings['auto_level']:
+        #    self.img_item.setLevels((0, 255))
 
         self.set_scale()
 
