@@ -31,6 +31,7 @@ class RangedOptimization(Measurement):
             ("picoharp CountRate0", "hardware/hydraharp/count_rate"),
             ("spotoptimizer 1/FWHM", "measure/toupcam_spot_optimizer/inv_FWHM"),
             ("spotoptimizer max value", "measure/toupcam_spot_optimizer/max_val"),
+            ("spotoptimizer focus measure", "measure/toupcam_spot_optimizer/focus_measure"),
             ("andor count rate (cont.)", "measure/andor_ccd_readout/count_rate"),
             ("apd count rate", "hardware/apd_counter/count_rate"),
         ],
@@ -230,7 +231,7 @@ class RangedOptimization(Measurement):
             2 * S["z_num"],
             dtype=float,
         )
-        self.f_fine = np.ones(2 * S["z_num"], dtype=float) * self.z_coarse.max()
+        self.f_fine = np.ones(2 * S["z_num"], dtype=float) * self.f_coarse.max()
 
         if S["use_fine_optimization"]:
             z_target.update_value(self.z_fine[0])
