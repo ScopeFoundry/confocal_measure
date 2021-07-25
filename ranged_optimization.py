@@ -3,7 +3,7 @@ import time
 import numpy as np
 import pyqtgraph as pg
 from qtpy import QtWidgets
-from ScopeFoundry import Measurement
+from ScopeFoundry import Measurement, h5_io
 
 
 class RangedOptimization(Measurement):
@@ -85,6 +85,8 @@ class RangedOptimization(Measurement):
         self.t0 = time.time()
 
         self.z_original, self.z0_coarse, self.z0_fine = 0, 0, 0
+        
+        self.settings.New("save_h5", bool, initial=True)
         
 
     def setup_figure(self):
@@ -178,14 +180,16 @@ class RangedOptimization(Measurement):
     def get_optimization_quantity(self):
         x = 0.0
         for q in range(self.settings["N_samples"]):
-            time.sleep(self.settings["sampling_period"])
             if self.optimization_lq.hardware_read_func is not None:
                 x += self.optimization_lq.hardware_read_func()
             else:
                 x += self.optimization_lq.val
+            time.sleep(self.settings["sampling_period"])
+
         return x / self.settings["N_samples"]
 
     def run(self):
+
         self.take_current = False
 
         S = self.settings
@@ -219,8 +223,9 @@ class RangedOptimization(Measurement):
             if self.interrupt_measurement_called:
                 break
             z_target.update_value(z)
+            time.sleep(S["z_span_travel_time"]/S["z_num"])
             self.f_coarse[i] = self.get_optimization_quantity()
-            z0 = z0_coarse = self.z0_coarse = self.z_coarse[np.argmax(self.f_coarse)]
+            self.z0 = z0_coarse = self.z0_coarse = self.z_coarse[np.argmax(self.f_coarse)]
                            
                 
 
@@ -242,20 +247,28 @@ class RangedOptimization(Measurement):
                 if self.interrupt_measurement_called:
                     break
                 z_target.update_value(z)
+                time.sleep(S["z_span_travel_time"]/S["z_num"]/4)
                 self.f_fine[i] = self.get_optimization_quantity()
-                z0 = self.z0_fine = self.z_fine[np.argmax(self.f_fine)]
+                self.z0 = self.z0_fine = self.z_fine[np.argmax(self.f_fine)]
+                
+        
 
 
         if self.interrupt_measurement_called and not self.take_current:
             print(self.name, "interrupted, moving to original position")
             z_target.update_value(self.z_original)
         elif self.interrupt_measurement_called and self.take_current:
-            z_target.update_value(z0 + S["z_offset"])            
+            print(self.name, "interrupted, moving to current optimal")
+            z_target.update_value(self.z0 + S["z_offset"])
+            self.save_h5_file()
+            time.sleep(S["z_span_travel_time"]/4)
         else:
-            z_target.update_value(z0 + S["z_offset"])
+            print(self.name, "finished, moving to range optimal")
+            z_target.update_value(self.z0 + S["z_offset"])
+            self.save_h5_file()
 
             # Update history
-            self.z0_history.append(z0)
+            self.z0_history.append(self.z0)
             self.f_history.append(S["optimization_quantity"])
             self.z_history.append(S["z"])
             self.time_history.append(int((time.time() - self.t0)))
@@ -266,7 +279,35 @@ class RangedOptimization(Measurement):
             for rec in zip(self.time_history, self.z0_history, self.f_history):
                 print(template.format(*rec))
 
+            time.sleep(S["z_span_travel_time"]/4)
+
             # TODO, make a plot of the history
+            
+            
+    def save_h5_file(self):        
+        if self.settings['save_h5']:            
+            self.t0 = time.time()
+            self.h5_file = h5_io.h5_base_file(app=self.app,measurement=self)
+            try:
+                self.h5_file.attrs['time_id'] = self.t0
+                H = self.h5_meas_group  =  h5_io.h5_create_measurement_group(self, self.h5_file)    
+                H['f_coarse'] = self.f_coarse
+                H['z_coarse'] = self.z_coarse
+                H['z0_coarse'] = self.z0_coarse
+                H['z_original'] = self.z_original
+                H['z0'] = self.z0
+
+                if self.settings['use_fine_optimization']:
+                    H['f_fine'] = self.f_fine
+                    H['z_fine'] = self.z_fine
+                    H['z0_fine'] = self.z0_fine
+                    
+                print(self.name, 'saved h5 file')
+            finally:
+                self.log.info("data saved " + self.h5_file.filename)
+                self.h5_file.close()
+            
+            
 
     def update_display(self):
 
