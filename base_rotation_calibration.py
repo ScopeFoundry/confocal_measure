@@ -82,14 +82,13 @@ class BaseRotationCalibration:
 
             self.rotated = True
 
-            print(self.N_sample)
-            if self.N_sample:
-                self.status = "guessing target position based on xc, yc"
-                dx = S["xc"] - x0
-                dy = S["yc"] - y0
-                self.set_stage_position(S["xc"] + dx, S["yc"] + dy)
+            self.rotate_around_current_position(+180)
+            self.status = {'text':"guessing target position based on xc, yc",
+                           'color':"y"} 
+            time.sleep(0.5)
 
-            self.status = 'rotated, Find same point again on sample and press "rotate"'
+            self.status = {'text':"step 2/2: find same point again",
+                           'color':"y"} 
         else:
             x1, y1, z1 = self.get_current_stage_position()
             x0, y0, z0 = self.positions0
