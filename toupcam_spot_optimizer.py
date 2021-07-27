@@ -7,11 +7,64 @@ import pyqtgraph as pg
 import numpy as np
 from scipy.optimize import curve_fit
 from scipy import asarray as ar,exp
-from PyQt5.Qt import QGroupBox
 def gaus(x,a,x0,sigma):
     return a*exp(-(x-x0)**2/(2*sigma**2))
+from qtpy import QtCore
 
 from ScopeFoundryHW.toupcam.toupcam_live_measure import ToupCamLiveMeasure
+
+
+'''
+functions taken from http://stackoverflow.com/questions/7765810/is-there-a-way-to-detect-if-an-image-is-blurry
+is reference of 
+http://www.sayonics.com/publications/pertuz_PR2013.pdf
+Pertuz 2012: Analysis of focus measure operators for shape-from-focus
+
+code transformed from C++.openCV -> python.cv2
+
+RETURN: focusMeasure - parameter describing sharpness of an image
+'''
+try:
+    import cv2
+    def modifiedLaplacian(img):
+        ''''LAPM' algorithm (Nayar89)'''
+        kernelx = np.array([[0, 0, 0], [-1, 2, -1], [0, 0, 0]])
+        Lx = cv2.filter2D(img, cv2.CV_64F, kernelx)
+        kernely = np.array([[0, -1, 0], [0, 2, 0], [0, -1, 0]])
+        Ly = cv2.filter2D(img, cv2.CV_64F, kernely)
+        return (np.abs(Lx) + np.abs(Ly)).mean()
+
+    def varianceOfLaplacian(img):
+        ''''LAPV' algorithm (Pech2000)'''
+        lap = cv2.Laplacian(img, ddepth=-1)#cv2.cv.CV_64F)
+        stdev = cv2.meanStdDev(lap)[1]
+        s = stdev[0]**2
+        return s[0]
+    
+    def tenengrad(img, ksize=3):
+        ''''TENG' algorithm (Krotkov86)'''
+        Gx = cv2.Sobel(img, ddepth=cv2.CV_64F, dx=1, dy=0, ksize=ksize)
+        Gy = cv2.Sobel(img, ddepth=cv2.CV_64F, dx=0, dy=1, ksize=ksize)
+        FM = Gx**2 + Gy**2
+        return cv2.mean(FM)[0]
+    
+    def normalizedGraylevelVariance(img):
+        ''''GLVN' algorithm (Santos97)'''
+        mean, stdev = cv2.meanStdDev(img)
+        s = stdev[0]**2 / mean[0]
+        return s[0]
+
+    focus_measures_funcs = {'None':None,
+                            'modifiedLaplacian':modifiedLaplacian,
+                            'varianceOfLaplacian':varianceOfLaplacian,
+                            'tenengrad':tenengrad,
+                            'normalizedGraylevelVariance':normalizedGraylevelVariance}
+except ImportError:
+    focus_measures_funcs = {'None':None}
+    print('Warning OpenCV does not exist: conda install -c conda-forge opencv')
+
+
+
 
 
 class ToupCamSpotOptimizer(ToupCamLiveMeasure):
@@ -41,18 +94,22 @@ class ToupCamSpotOptimizer(ToupCamLiveMeasure):
     
         self.settings.New('fit_gaus', bool, initial=False)
         self.settings.New('inv_FWHM', float, initial = 1.0)
-        self.settings.New('max_val', int)
+        
+        self.settings.New('focus_measure_alg', str, choices=focus_measures_funcs.keys(),
+                          initial='None')
+        self.settings.New('focus_measure', float, initial=0.0)
+        for name,ini in [("focus_measure_i0",0),("focus_measure_i1",1024),("focus_measure_j0",0),("focus_measure_j1",756)]:
+            self.settings.New(name, int, initial=ini) 
     
     def setup_figure(self):
         ToupCamLiveMeasure.setup_figure(self)
                 
         U = self.settings.New_UI(include=['img_chan',  'img_slicing', 
                                           'wl', 'NA','fit_gaus',
-                                          'spot_px_x','spot_px_y',]
+                                          'spot_px_x','spot_px_y',
+                                          'focus_measure_alg', 'focus_measure']
                                 )
-        spot_optimizer_group_box = QGroupBox("Spot optimizer")
-        spot_optimizer_group_box.setLayout(U.layout())
-        self.ui.settings_verticalLayout.addWidget(spot_optimizer_group_box)
+        self.ui.settings_verticalLayout.addWidget(U)
                 
         self.hist_plot = self.graph_layout.addPlot(row=1, col=0)
         self.hist_plot.setMinimumHeight(240)
@@ -76,8 +133,40 @@ class ToupCamSpotOptimizer(ToupCamLiveMeasure):
 
         self.slice_indicator_line = pg.InfiniteLine(movable=False, angle=90, pen=(255,0,0,200))
         self.plot.addItem(self.slice_indicator_line)    
-    
-    
+        
+        
+        self.focus_roi = pg.ROI((0,0), (1024,768), movable=True)
+        self.plot.addItem(self.focus_roi)
+        self.focus_roi.addScaleHandle([1, 1], [0, 0])
+        self.focus_roi.addScaleHandle([0, 0], [1, 1])
+        self.update_roi()
+        self.focus_roi.sigRegionChangeFinished.connect(self.mouse_update_roi)
+
+        
+    def mouse_update_roi(self):
+        x0,y0 = self.focus_roi.pos()
+        w, h = self.focus_roi.size()
+        x1,y1 = min(x0+w, self.img_item.width()),min(y0+h,self.img_item.height())
+        x0,y0 = max(x0,0),max(y0,0)
+        S = self.settings
+        S['focus_measure_i0'] = int(x0)
+        S['focus_measure_i1'] = int(x1)
+        S['focus_measure_j0'] = int(y0)
+        S['focus_measure_j1'] = int(y1)
+        self.update_roi()
+                
+    def update_roi(self):
+        S = self.settings
+        i0 = S['focus_measure_i0']
+        i1 = S['focus_measure_i1']
+        j0 = S['focus_measure_j0']
+        j1 = S['focus_measure_j1']
+        self.focus_roi.blockSignals(True)
+        self.focus_roi.setPos(i0,j0)
+        self.focus_roi.setSize((i1-i0, j1-j0))        
+        self.focus_roi.blockSignals(False)
+        
+            
     def update_display(self):
         im = np.flip(self.get_rgb_image().swapaxes(0,1),0)
         self.img_item.setImage(im, autoLevels=self.settings['auto_level'])
@@ -112,9 +201,7 @@ class ToupCamSpotOptimizer(ToupCamLiveMeasure):
 
 
         #Saturation
-        self.settings['max_val'] = mx = im.max()
-        saturation = mx/255.0 #Assumes 8bit depth
-        
+        saturation = im.max()/255.0 #Assumes 8bit depth
         if saturation==1:
             text = 'Warning: Camera saturated!'
             color = 'r'
@@ -150,13 +237,15 @@ class ToupCamSpotOptimizer(ToupCamLiveMeasure):
 
         self.hist_line.setData(y)
 
+        info_text = ""
+        
         #FWHM
         self.linear_region_item.setVisible(S['fit_gaus'])
         if S['fit_gaus']:
             a,mean,sigma = self.fit_gaus(y, baseline_deg=2)
             FWHM = 2.355 * sigma
             off_dif_limited = FWHM / dif_limited_spot_px
-            info_text = 'Gaus fit: FWHM {:3.0f}% of diffraction limited spot size'.format(off_dif_limited*100)
+            info_text += 'Gaus fit: FWHM {:3.0f}% of diffraction limited spot size'.format(off_dif_limited*100)
             if S['img_slicing'] in (1,3):
                 d = mean - S['spot_px_x'] 
                 info_text += '<br> horizontal beam offset {:0.1f}px'.format(d)
@@ -169,8 +258,19 @@ class ToupCamSpotOptimizer(ToupCamLiveMeasure):
             
             S['inv_FWHM'] = 1/FWHM
 
+        
+        # Focus Measure
+        if S['focus_measure_alg'] != 'None':
+            s = np.s_[S["focus_measure_i0"]:S["focus_measure_i1"],S["focus_measure_j0"]:S["focus_measure_j1"]]
+            fm = focus_measures_funcs[S['focus_measure_alg']](L[s])
+            S['focus_measure'] = fm
+            info_text += f' focus measure {fm:1.2}'
+            self.focus_roi.setVisible(True)
+        else:
+            self.focus_roi.setVisible(False)
+            
         self.hist_plot.setTitle(info_text)      
-
+        
 
     def fit_gaus(self, y, baseline_deg=0):
     
@@ -186,5 +286,9 @@ class ToupCamSpotOptimizer(ToupCamLiveMeasure):
         p0=[y.max(),y.argmax(),10]
         popt,pcov = curve_fit(gaus,x,y,p0=p0)
         return popt #a,mean,sigma 
-            
+
+
+
+
+
         

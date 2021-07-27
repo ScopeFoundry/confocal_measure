@@ -36,12 +36,13 @@ class AndorHyperSpec2DScanBase(BaseRaster2DSlowScan):
     
     def collect_pixel(self, pixel_num, k, j, i):
         print("collect_pixel", pixel_num, k,j,i)
-        self.andor_ccd_readout.interrupt_measurement_called = self.interrupt_measurement_called
+        # self.andor_ccd_readout.interrupt_measurement_called = self.interrupt_measurement_called
 
         self.andor_ccd_readout.settings['continuous'] = False
         self.andor_ccd_readout.settings['save_h5'] = False
                 
-        self.start_nested_measure_and_wait(self.andor_ccd_readout)
+        self.start_nested_measure_and_wait(self.andor_ccd_readout,
+                                           nested_interrupt=False)
         
         if pixel_num == 0:
             self.log.info("pixel 0: creating data arrays")

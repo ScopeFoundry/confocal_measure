@@ -50,7 +50,7 @@ class SurveyScanMap(Measurement):
         
         self.ui = load_qt_ui_file(sibling_path(__file__, "tiled_large_area_map.ui"))
         
-        self.app.hardware['toupcam'].settings.connected.connect_to_widget(self.ui.camera_connect_checkBox)
+        #self.app.hardware['toupcam'].settings.connected.connect_to_widget(self.ui.camera_connect_checkBox)
         #self.ui.clear_all_pushButton.clicked.connect(self.clear_snaps)
         self.settings.activation.connect_to_widget(self.ui.run_checkBox)
         #self.ui.snap_pushButton.clicked.connect(self.snap)
@@ -120,7 +120,6 @@ class SurveyScanMap(Measurement):
         x1 = S['x1']
         y0 = S['y0']
         y1 = S['y1']
-        
         
         if self.settings['camera'] == 'toupcam':
             tcam = self.app.hardware['toupcam']
