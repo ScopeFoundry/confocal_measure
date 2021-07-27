@@ -26,6 +26,8 @@ class PowerScanMeasure(Measurement):
                                           choices=('const_time', 'const_dose', 'manual_acq_times'))
         
         self.settings.New('manual_acq_times', str, initial = '0,5; 20,2; 100,1')
+        self.settings.New('collection_delay', initial=1.0, unit='s', 
+                          description='after setting the wheel, data collection is delayed to reach steady state')
                                                
         #possible hardware components and their integration times setting:
         self.hws = { 'picoharp': 'Tacq',
@@ -290,8 +292,8 @@ class PowerScanMeasure(Measurement):
 
             #print("moving power wheel to " + str(self.pw_target_position.value) )            
             self.pw_target_position.update_value(self.power_wheel_position[ii])
-            time.sleep(0.25)
-
+            print(self.name, 'moved target position', self.power_wheel_position[ii])
+            time.sleep(S['collection_delay'])
             
             # collect power meter value
             if S['swap_reflector']:
@@ -348,7 +350,7 @@ class PowerScanMeasure(Measurement):
                 #self.andor_readout.settings['read_single'] = True     
                 self.andor_readout.settings['continuous'] = False
                        
-                self.start_nested_measure_and_wait(self.andor_readout)
+                self.start_nested_measure_and_wait(self.andor_readout, nested_interrupt = False)
                 spec = self.andor_readout.get_spectrum()
                 self.spectra.append(spec)
                 self.integrated_spectra.append(spec.sum()) 
@@ -565,8 +567,21 @@ class PowerScanMeasure(Measurement):
         '''
         _measure = self.settings['opt_measure']
         measure = self.app.measurements[_measure]
-        self.start_nested_measure_and_wait(measure, nested_interrupt=False)
         
+        ccdS = self.app.measurements['andor_ccd_readout'].settings
+        ccdHWS = self.app.hardware['andor_ccd'].settings
+        ccdHWS['exposure_time'] = 0.1
+
+        ccdS['continuous'] = True
+        ccdS['activation'] = True
+        T0 = ccdHWS['exposure_time']
+        self.start_nested_measure_and_wait(measure, nested_interrupt=False)
+        print(T0, 'setting exposure time')
+        ccdS['continuous'] = False
+        ccdS['activation'] = False    
+        time.sleep(0.1) 
+        ccdHWS['exposure_time'] = T0
+   
         
     def swap_reflector_and_collect_power(self, ii):
         reflector_pos = self.app.hardware['reflector_wheel'].settings.get_lq('named_position')                                 
