@@ -26,7 +26,7 @@ class PowerScanMeasure(Measurement):
                                           choices=('const_time', 'const_dose', 'manual_acq_times'))
         
         self.settings.New('manual_acq_times', str, initial = '0,5; 20,2; 100,1')
-        self.settings.New('collection_delay', initial=1.0, unit='s', 
+        self.settings.New('collection_delay', initial=0.01, unit='s', 
                           description='after setting the wheel, data collection is delayed to reach steady state')
                                                
         #possible hardware components and their integration times setting:
@@ -49,6 +49,7 @@ class PowerScanMeasure(Measurement):
                           description='set -1 to run at current position')
         self.settings.New('opt_measure', str, initial='auto_focus')
         
+        self.settings.New('wheel_hw', dtype=str, choices=['power_wheel','polarizer','elliptec'])
             
     def setup_figure(self):
         
@@ -115,6 +116,8 @@ class PowerScanMeasure(Measurement):
         self.graph_layout=pg.GraphicsLayoutWidget()
         self.ui.plot_groupBox.layout().addWidget(self.graph_layout)
         self.power_plot = self.graph_layout.addPlot(title="Power Scan")
+        self.power_plot.setLogMode(True, True)
+        self.power_plot.showGrid(True, True)
         self.display_ready = False
         self.status = {'title':'starting power scan', 'color':'y'}
 
@@ -136,7 +139,8 @@ class PowerScanMeasure(Measurement):
         self.pm_powers = np.zeros(Np, dtype=float)
         self.pm_powers_after = np.zeros(Np, dtype=float)
         
-        self.power_wheel_hw = self.app.hardware['power_wheel']
+        self.power_wheel_hw = self.app.hardware[self.settings['wheel_hw']]
+
         if 'target_position' in self.power_wheel_hw.settings:
             self.pw_target_position = self.power_wheel_hw.settings.get_lq('target_position')
         else:
@@ -248,7 +252,6 @@ class PowerScanMeasure(Measurement):
             c = (i+1)/N_plot_lines
             self.plot_lines.append( self.power_plot.plot([1,3,2,4], symbol='o') )
         self.display_ready = True
-
             
     def post_run(self):
         self.display_ready = False
@@ -263,7 +266,9 @@ class PowerScanMeasure(Measurement):
             self.status = {'title':'Select a Collection Option and press Start', 'color':'r'}
             return
         else:
-            ETA = datetime.timedelta(seconds=int(self.total_acquisition_time) )
+            total_collection_delay = len(self.power_wheel_position) * self.settings['collection_delay']
+            # Total estimated time
+            ETA = datetime.timedelta(seconds=int(self.total_acquisition_time+total_collection_delay))
             self.status = {'title':'ETR {}'.format(str(ETA)), 'color':'g'}
         
         self.move_to_min_pos()
@@ -454,9 +459,6 @@ class PowerScanMeasure(Measurement):
                 self.plot_lines[jj].setData(X, self.apd_count_rates[:ii])
                 jj += 1 
                 
-                
-            self.power_plot.setLogMode(True,True)
-
         
     def aquire_histogram(self, hw): 
         hw.start_histogram()
