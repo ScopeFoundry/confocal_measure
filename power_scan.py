@@ -342,19 +342,17 @@ class PowerScanMeasure(Measurement):
                 Tacq_lq = self.installed_hw['winspec_remote_client']
                 #time.sleep(Tacq_lq.val)
                 spec = np.array(self.spec_readout.data)
-                self.spectra.append(spec)
-                self.integrated_spectra.append(spec.sum()) 
-
-                
+                if not (spec==None).any():
+                    self.spectra.append(spec)
+                    self.integrated_spectra.append(spec.sum()) 
+                    
             if self.settings['collect_andor_ccd']:
-                #self.andor_readout.settings['read_single'] = True     
                 self.andor_readout.settings['continuous'] = False
-                       
-                self.start_nested_measure_and_wait(self.andor_readout, nested_interrupt = False)
+                self.start_nested_measure_and_wait(self.andor_readout, nested_interrupt=False)
                 spec = self.andor_readout.get_spectrum()
-                self.spectra.append(spec)
-                self.integrated_spectra.append(spec.sum()) 
-                                
+                if not (spec==None).any():
+                    self.spectra.append(spec)
+                    self.integrated_spectra.append(spec.sum()) 
                                 
             if self.settings['collect_ascom_img']:
                 self.ascom_camera_capture.interrupt_measurement_called = False
