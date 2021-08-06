@@ -135,13 +135,11 @@ class BaseRotationCalibration:
         M = self.T(dx, dy, dz) @ (self.Rz(0 - angle_z) @ self.T(-dx, -dy, -dz))
         return M
 
-    def rotate_around_current_position(self, x=None, y=None, angle_z=None):
+    def rotate_around_current_position(self, angle_z=None):
         if angle_z == None:
             angle_z = self.settings["angle_z"]
         self.jog_rot_z(angle_z)
-        if x == None and y == None:
-            x, y, z = self.get_current_stage_position()
-        z = 0
+        x, y, z = self.get_current_stage_position()
         new_pos = self.get_rotated_stage_position(x, y, z, angle_z)
         self.set_stage_position(new_pos[0], new_pos[1], None)
         print('go around current position new pos', new_pos)
@@ -152,7 +150,8 @@ class BaseRotationCalibration:
         M = self.transformation_matrix(angle_z)
         current_pos = np.array([x, y, z, 1])
         new_pos = M @ current_pos
-        print('orig pos', current_pos)
+        #print('orig pos', current_pos)
+        #print('new pos', new_pos)
         return new_pos
 
     def generate_stage_positions(self, x, y, z, angle_zs=[0, 1, 2]):
