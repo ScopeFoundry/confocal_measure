@@ -44,12 +44,16 @@ class PowerScanMeasure(Measurement):
                                         choices=('power_wheel_positions', 'power'))
         self.settings.New('use_shutter', dtype=bool, initial=True)
         self.settings.New('swap_reflector', dtype=bool, initial=False)
+        self.settings.New('reflector_swap_duration', initial=1.2, unit='sec',
+                          description='time for reflector to swap')
         self.settings.New('opt_period', int, initial=-1) # has no effect if negative by design
-        self.settings.New('opt_pw_pos', int, initial=-1, 
+        self.settings.New('opt_pw_pos', float, initial=-1.0, 
                           description='set -1 to run at current position')
         self.settings.New('opt_measure', str, initial='auto_focus')
         
         self.settings.New('wheel_hw', dtype=str, choices=['power_wheel','polarizer','elliptec'])
+        self.settings.New('power_meter_sample_number', int, initial=10, 
+                          description='choose how many times the powermeter is being asked for a reading')
             
     def setup_figure(self):
         
@@ -260,6 +264,15 @@ class PowerScanMeasure(Measurement):
         self.update_display()  
             
     def run(self):
+        
+        # update hardware settings (microscope specific)
+        if 'lakeshore_measure' in self.app.measurements:
+            if self.app.hardware.lakeshore331.settings['connected']:
+                self.app.measurements.lakeshore_measure.settings['activation'] = True
+                self.app.measurements.lakeshore_measure.set_history_start()
+        if 'rigol_waveform_generator' in self.app.hardware:
+            self.app.hardware.rigol_waveform_generator.read_from_hardware()
+
         S = self.settings
         
         if len(self.used_hws) == 0: 
@@ -267,9 +280,16 @@ class PowerScanMeasure(Measurement):
             return
         else:
             total_collection_delay = len(self.power_wheel_position) * self.settings['collection_delay']
+            pm_collection_delay_per_step = S['power_meter_sample_number'] * self.pm_hw.settings.average_count.val * 0.004
+            
+            if S['swap_reflector']:
+                pm_collection_delay_per_step += 2*S['reflector_swap_duration'] 
+            
+            total_powermeter_collection_time = len(self.power_wheel_position) * pm_collection_delay_per_step
+                
             # Total estimated time
-            ETA = datetime.timedelta(seconds=int(self.total_acquisition_time+total_collection_delay))
-            self.status = {'title':'ETR {}'.format(str(ETA)), 'color':'g'}
+            ETR = datetime.timedelta(seconds=int(self.total_acquisition_time+total_collection_delay+total_powermeter_collection_time))
+            self.status = {'title':'ETR {}'.format(str(ETR)), 'color':'g'}
         
         self.move_to_min_pos()
                 
@@ -277,7 +297,7 @@ class PowerScanMeasure(Measurement):
         for ii in range(self.Np):
             self.ii = ii
             self.settings['progress'] = 100.*ii/self.Np
-            self.status = {'title':'ETR {}'.format(str(ETA*(1-ii/self.Np))), 'color':'g'}
+            self.status = {'title':'ETR {}'.format(str(ETR*(1-ii/self.Np))), 'color':'g'}
 
             if self.interrupt_measurement_called:
                 break
@@ -288,23 +308,23 @@ class PowerScanMeasure(Measurement):
 
             # optimize
             if ii % S['opt_period'] == 0 and S['opt_period'] > 0:
-                if S['opt_pw_pos'] != -1:
+                if S['opt_pw_pos'] != -1.0:
                     p = S['opt_pw_pos']
                 else:
                     p = self.power_wheel_position[ii]    
                 self.pw_target_position.update_value(p)
                 self.optimize_at_opt_pw_pos() 
 
-            #print("moving power wheel to " + str(self.pw_target_position.value) )            
+            print("moving power wheel to " + str(self.pw_target_position.value) )            
             self.pw_target_position.update_value(self.power_wheel_position[ii])
             print(self.name, 'moved target position', self.power_wheel_position[ii])
-            time.sleep(S['collection_delay'])
             
             # collect power meter value
             if S['swap_reflector']:
                 self.swap_reflector_and_collect_power(ii)
             else:
                 self.pm_powers[ii]=self.collect_pm_power_data()
+            time.sleep(S['collection_delay'])
                               
             
             # read detectors
@@ -367,11 +387,10 @@ class PowerScanMeasure(Measurement):
                 self.ascom_img_integrated.append(img.astype(float).sum())
                 
                 
-            # collect power meter value after measurement
+            # collect power meter value after measurement W/O SWAPPING
             self.pm_powers_after[ii]=self.collect_pm_power_data()
 
         self.status = {'title':'Power scan finished', 'color':'y'}
-
 
         # write data to h5 file on disk        
         self.t0 = time.time()
@@ -413,6 +432,11 @@ class PowerScanMeasure(Measurement):
         finally:
             self.log.info("data saved " + self.h5_file.filename)
             self.h5_file.close()
+            
+        if 'lakeshore_measure' in self.app.measurements:
+            if self.app.hardware.lakeshore331.settings['connected']:
+                self.app.measurements.lakeshore_measure.save_history()
+
 
 
         
@@ -483,11 +507,12 @@ class PowerScanMeasure(Measurement):
 
     
     def collect_pm_power_data(self):        
-        PM_SAMPLE_NUMBER = 10
+        PM_SAMPLE_NUMBER = self.settings['power_meter_sample_number']
 
         # Sample the power at least one time from the power meter.
         samp_count = 0
         pm_power = 0.0
+        t0 = time.time()
         for samp in range(0, PM_SAMPLE_NUMBER):
             # Try at least 10 times before ultimately failing
             if self.interrupt_measurement_called: break
@@ -503,12 +528,16 @@ class PowerScanMeasure(Measurement):
                     if try_count > 9:
                         print("failed to collect power meter sample:", err)
                         break
-                    time.sleep(0.010)
+
+            #print(f'averaged power={pm_power/samp_count:1.4}, success full readouts: {samp_count} at t={time.time()-t0:1.4}s', )                    
+            ac = self.pm_hw.settings.average_count.val
+            time.sleep(ac * 0.004) # the powermeter needs 3ms to probe a power. It internally averages *ac* times.
+
          
         if samp_count > 0:              
             pm_power = pm_power/samp_count
         else:
-            print("  Failed to read power")
+            print(self.name, "  Failed to read power")
             pm_power = 10000.  
         
         return pm_power    
@@ -558,8 +587,36 @@ class PowerScanMeasure(Measurement):
             acq_times_array += t    
         return acq_times_array
     
-    
     def optimize_at_opt_pw_pos(self):
+
+        _measure = self.settings['opt_measure']
+        measure = self.app.measurements[_measure]    
+        
+        if self.settings['collect_andor_ccd']:
+            ccdS = self.app.measurements['andor_ccd_readout'].settings
+            measure.settings['optimization_quantity'] = 'measure/andor_ccd_readout/count_rate'
+            ccdS['explore_mode_exposure_time'] = 0.1
+            ccdS['explore_mode'] = True
+            time.sleep(0.5)
+            self.start_nested_measure_and_wait(measure, nested_interrupt=False)
+            ccdS['explore_mode'] = False
+            time.sleep(0.5)
+        
+        elif self.settings['collect_apd_counter']:
+            t0 = self.apd_counter_hw.settings['int_time']
+            self.app.measurements.apd_optimizer.settings['activation'] = False
+            self.apd_counter_hw.settings['int_time'] = 0.1
+            print(self.apd_count_rate_lq.val)
+            self.app.measurements.apd_optimizer.settings['activation'] = True
+            measure.settings['optimization_quantity'] = 'hardware/apd_counter/count_rate'
+            time.sleep(0.1)
+            self.start_nested_measure_and_wait(measure, nested_interrupt=False)
+            self.apd_counter_hw.settings['int_time'] = t0
+        else:
+            self.start_nested_measure_and_wait(measure, nested_interrupt=False)
+
+        
+    def optimize_at_opt_pw_pos_(self):
         '''
         this function is invoked every S['opt_reriod']
         acquisition after the power is set to S['opt_pw_pos'].
@@ -574,6 +631,8 @@ class PowerScanMeasure(Measurement):
 
         ccdS['continuous'] = True
         ccdS['activation'] = True
+        acq_mode0 = ccdHWS['acq_mode']
+        ccdHWS['acq_mode'] = 'single'
         T0 = ccdHWS['exposure_time']
         self.start_nested_measure_and_wait(measure, nested_interrupt=False)
         print(T0, 'setting exposure time')
@@ -581,15 +640,22 @@ class PowerScanMeasure(Measurement):
         ccdS['activation'] = False    
         time.sleep(0.1) 
         ccdHWS['exposure_time'] = T0
+        ccdHWS['acq_mode'] = acq_mode0
+        time.sleep(0.1)
    
         
     def swap_reflector_and_collect_power(self, ii):
         reflector_pos = self.app.hardware['reflector_wheel'].settings.get_lq('named_position')                                 
         reflector_pos.update_value('mirror')
-        time.sleep(2)
+        time.sleep(self.settings['reflector_swap_duration']) # wait to swap detector
+        
+        ac = self.pm_hw.settings.average_count.val
+        Ns = self.settings['power_meter_sample_number']
+        t0 = time.time()
         self.pm_powers[ii]=self.collect_pm_power_data()
-        time.sleep(2)
-        reflector_pos.update_value('glass')
+        
+        reflector_pos.update_value('empty')
+        time.sleep(self.settings['reflector_swap_duration']) # wait to swap detector
 
         
     
