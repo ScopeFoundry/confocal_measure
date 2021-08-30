@@ -46,14 +46,22 @@ class PowerScanMeasure(Measurement):
         self.settings.New('swap_reflector', dtype=bool, initial=False)
         self.settings.New('reflector_swap_duration', initial=1.2, unit='sec',
                           description='time for reflector to swap')
-        self.settings.New('opt_period', int, initial=-1) # has no effect if negative by design
+        self.settings.New('opt_period', int, initial=-1, unit='steps',
+                          description='''set -1 to disable periodic calling 
+                                         of optimize_at_opt_pw_pos function. 
+                                         This feature might NOT work on your setup.''')
         self.settings.New('opt_pw_pos', float, initial=-1.0, 
-                          description='set -1 to run at current position')
-        self.settings.New('opt_measure', str, initial='auto_focus')
+                          description='''power_wheel position at which the optimization is performed.
+                                         set to -1.0 to choose current position.''')
+        self.settings.New('opt_measure', str, initial='auto_focus',
+                          description='''Choose the measurement that executes the optimization. 
+                                          NOTE that this feature might NOT work on your setup.
+                                          Check self.optimize_at_opt_pw_pos.''')
+        self.settings.New('wheel_hw', dtype=str, initial='power_wheel', choices=['power_wheel','polarizer','elliptec'],
+                          description='Choose the hardware used to modulate the power.')
         
-        self.settings.New('wheel_hw', dtype=str, choices=['power_wheel','polarizer','elliptec'])
         self.settings.New('power_meter_sample_number', int, initial=10, 
-                          description='choose how many times the powermeter is being asked for a reading')
+                          description='Choose how many times the powermeter is being asked for a reading.')
             
     def setup_figure(self):
         
@@ -525,7 +533,7 @@ class PowerScanMeasure(Measurement):
                     break 
                 except Exception as err:
                     try_count = try_count + 1
-                    if try_count > 9:
+                    if try_count > PM_SAMPLE_NUMBER-1:
                         print("failed to collect power meter sample:", err)
                         break
 
@@ -594,7 +602,8 @@ class PowerScanMeasure(Measurement):
         
         if self.settings['collect_andor_ccd']:
             ccdS = self.app.measurements['andor_ccd_readout'].settings
-            measure.settings['optimization_quantity'] = 'measure/andor_ccd_readout/count_rate'
+            if 'optimization_quantity' in measure.settings:
+                measure.settings['optimization_quantity'] = 'measure/andor_ccd_readout/count_rate'
             ccdS['explore_mode_exposure_time'] = 0.1
             ccdS['explore_mode'] = True
             time.sleep(0.5)
@@ -608,7 +617,8 @@ class PowerScanMeasure(Measurement):
             self.apd_counter_hw.settings['int_time'] = 0.1
             print(self.apd_count_rate_lq.val)
             self.app.measurements.apd_optimizer.settings['activation'] = True
-            measure.settings['optimization_quantity'] = 'hardware/apd_counter/count_rate'
+            if 'optimization_quantity' in measure.settings:
+                measure.settings['optimization_quantity'] = 'hardware/apd_counter/count_rate'
             time.sleep(0.1)
             self.start_nested_measure_and_wait(measure, nested_interrupt=False)
             self.apd_counter_hw.settings['int_time'] = t0
