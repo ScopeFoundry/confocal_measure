@@ -108,21 +108,22 @@ class StageLiveCam:
         return img
 
     def update_display(self):
-        '''self.img = img = self.get_image()
-        if type(img) == bool:
-            return
-
-        self.img_item.setImage(img)
-        self.img = img'''
-        
-        
-        
-        #taken from flircam update display, faster implementation
+        #
         self.display_update_period = 0.01
+        #
+        self.img = img = self.get_image()
+
+        self.img_item.setImage(img, autoLevels=self.settings['auto_level'])
+        self.img = img
+        
+        
+        
+        #taken from flircam update display
+        '''self.display_update_period = 0.01
         self.im = im = self.get_rgb_image()
         if type(im)==bool:
             return
-        self.img_item.setImage(np.flip(im.swapaxes(0,1), 0), autoLevels=self.settings['auto_level'])
+        self.img_item.setImage(np.flip(im.swapaxes(0,1), 0), autoLevels=self.settings['auto_level'])'''
         
         
         
@@ -131,7 +132,13 @@ class StageLiveCam:
         #if not self.settings['auto_level']:
         #    self.img_item.setLevels((0, 255))
 
-        self.set_scale()
+        #turned off set_scale because view all won't keep image centered
+        #self.set_scale()
+        
+        #because set_scale is off, need to plot crosshairs
+        for ch in self.crosshairs:
+            ch.setPos((self.img_item.width()/2, self.img_item.height()/2))
+            ch.setZValue({True:1, False:-1}[self.settings['crosshairs']])
 
         if type(self.status) == dict:
             self.plot.setTitle(**self.status)
