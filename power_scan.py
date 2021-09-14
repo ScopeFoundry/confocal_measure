@@ -65,8 +65,9 @@ class PowerScanMeasure(Measurement):
             
     def setup_figure(self):
         
-        self.ui.start_pushButton.clicked.connect(self.start)
-        self.ui.interrupt_pushButton.clicked.connect(self.interrupt)
+        #self.ui.start_pushButton.clicked.connect(self.start)
+        #self.ui.interrupt_pushButton.clicked.connect(self.interrupt)
+        self.settings.activation.connect_to_pushButton(self.ui.start_pushButton)
         self.settings.x_axis.connect_to_widget(self.ui.x_axis_comboBox)
         self.settings.x_axis.add_listener(self.update_display)
         self.acq_mode.connect_to_widget(self.ui.acq_mode_comboBox)
@@ -321,7 +322,10 @@ class PowerScanMeasure(Measurement):
                 else:
                     p = self.power_wheel_position[ii]    
                 self.pw_target_position.update_value(p)
-                self.optimize_at_opt_pw_pos() 
+                if 'lakeshore_measure' in self.app.measurements:
+                    self.app.measurements.lakeshore_measure.add_history_event(f'started optimization at {ii}')                
+                    self.optimize_at_opt_pw_pos() 
+                    self.app.measurements.lakeshore_measure.add_history_event(f'ended optimization at {ii}')
 
             print("moving power wheel to " + str(self.pw_target_position.value) )            
             self.pw_target_position.update_value(self.power_wheel_position[ii])
@@ -444,8 +448,6 @@ class PowerScanMeasure(Measurement):
         if 'lakeshore_measure' in self.app.measurements:
             if self.app.hardware.lakeshore331.settings['connected']:
                 self.app.measurements.lakeshore_measure.save_history()
-
-
 
         
 
