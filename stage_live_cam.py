@@ -119,9 +119,9 @@ class StageLiveCam:
         return img
 
     def update_display(self):
-        #
+        #toupcam method
         self.display_update_period = 0.01
-        #
+        
         self.img = img = self.get_image()
 
         self.img_item.setImage(img, autoLevels=self.settings['auto_level'])
