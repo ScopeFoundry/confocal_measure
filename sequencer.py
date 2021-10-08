@@ -52,8 +52,8 @@ class Sequencer(Measurement):
         btn = QPushButton('load list ...')
         btn.clicked.connect(self.on_load)
         layout.addWidget(btn)
-        btn = QPushButton('run selected item')
-        btn.clicked.connect(self.on_run_time)
+        btn = QPushButton('run selected item (UNSAFE)')
+        btn.clicked.connect(self.on_run_item_and_proceed)
         layout.addWidget(btn)
 
         # change setting
@@ -73,7 +73,7 @@ class Sequencer(Measurement):
         self.setting_comboBox.setCompleter(completer)
         setting_layout.addWidget(self.setting_comboBox)
         self.setting_lineEdit = QLineEdit()
-        completer = QCompleter(paths + ["read_from_hardware"])
+        completer = QCompleter(paths + ["read_from_hardware", "True", "False"])
         completer.setCompletionMode(QCompleter.PopupCompletion)
         completer.setModelSorting(QCompleter.UnsortedModel)
         completer.setFilterMode(QtCore.Qt.MatchContains)
@@ -220,6 +220,8 @@ class Sequencer(Measurement):
     def _keyReleaseEvent(self, event):
         if event.key() == QtCore.Qt.Key_Delete:
             self.on_remove_item()
+        if event.key() == QtCore.Qt.Key_Space:
+            self.on_run_item_and_proceed()
 
     def on_add_setting(self):
         path = self.setting_comboBox.currentText()
@@ -313,7 +315,7 @@ class Sequencer(Measurement):
         for d in lines:
             self.add_listItem(d)
 
-    def on_run_time(self):
+    def on_run_item(self):
         self.listWidget.currentItem().visit()
     
     def on_run_item_and_proceed(self):
@@ -370,25 +372,16 @@ class Sequencer(Measurement):
         for i in range(self.listWidget.count()):
             item = self.listWidget.item(i)            
             if item.d['type'] == 'start-iteration':
-                # H = item.d['setting'] + repr(item.d['values'])  # Hash value
-
                 start_iter_items.append(item)
             if item.d['type'] == 'end-iteration':
-                # H = item.d['setting'] + repr(item.d['values'])  # Hash value
                 s_item = start_iter_items.pop()
                 item.set_start_iteration_item(s_item)
                 s_item.set_end_iteration_item(item)
-                
-            print(item.d['type'], start_iter_items)
-        if not len(start_iter_items) == 0:
+        if len(start_iter_items) != 0:
             print("invalid list", start_iter_items)
-        else:
-            print('iter items linked')
 
     def run(self):
-
         self.link_iteration_items()
-
         N = self.listWidget.count()
         for i in range(N):
             self.listWidget.item(i).reset()
@@ -497,7 +490,7 @@ class StartIterationListWidgetItem(ListItem):
         ListItem.__init__(self, app=app, measure=measure, d=d, text=text)
         self.lq = self.app.lq_path(d['setting'])
         self.values = self.d['values']
-        self.index = 0
+        self.idx = 0
         
     def visit(self):
         if self.idx == len(self.values) - 1: 
@@ -542,6 +535,9 @@ class EndIterationListWidgetItem(ListItem):
         
     def set_start_iteration_item(self, start_iteration_item):
         self.start_iteration_item = start_iteration_item
+        self.d['values'] = start_iteration_item.d['values'][:]
+        self.d['setting'] = start_iteration_item.d['setting'][:]
+        self.set_appearance()
         
     def update_text(self):
         try:
