@@ -1,0 +1,541 @@
+'''
+Created on Sep 17, 2021
+
+@author: Benedikt Ursprung
+'''
+from ScopeFoundry import Measurement
+import operator
+import time
+import os
+from ScopeFoundry.helper_funcs import load_qt_ui_file, sibling_path
+from PyQt5.Qt import QListWidget, QCompleter, QComboBox, \
+    QHBoxLayout, QPushButton, QGroupBox, QDoubleSpinBox
+from qtpy import QtCore, QtWidgets
+from PyQt5.QtWidgets import QAbstractItemView, QSpinBox, QLineEdit, \
+    QListWidgetItem
+import json
+import numpy as np
+
+
+class Sequencer(Measurement):
+
+    name = 'sequencer'
+
+    def setup(self):
+        self.settings.New('cycles', int, initial=1,
+                          description='number of times the sequence is eadded')
+
+    def setup_figure(self):
+        self.ui = load_qt_ui_file(sibling_path(__file__, 'sequencer.ui'))
+
+        layout = QHBoxLayout()
+        layout.addWidget(self.settings.cycles.new_default_widget())
+        layout.addWidget(self.settings.activation.new_pushButton())
+        self.ui.verticalLayout.addLayout(layout)
+
+        self.listWidget = QListWidget()
+        self.listWidget.setDefaultDropAction(QtCore.Qt.MoveAction)
+        self.listWidget.setDragDropMode(QAbstractItemView.DragDrop)
+        self.ui.verticalLayout.addWidget(self.listWidget)
+        self.listWidget.itemPressed.connect(self.on_item_clicked)
+
+        # Remove Item Button
+        layout = QHBoxLayout()
+        self.remove_pushButton = QPushButton('remove selected item')
+        self.remove_pushButton.clicked.connect(self.on_remove_item)
+        layout.addWidget(self.remove_pushButton)
+        btn = QPushButton('save list ...')
+        btn.clicked.connect(self.on_save)
+        layout.addWidget(btn)
+        btn = QPushButton('load list ...')
+        btn.clicked.connect(self.on_load)
+        layout.addWidget(btn)
+        self.ui.verticalLayout.addLayout(layout)
+
+        # change setting
+        setting_layout = QHBoxLayout()
+        gb = QGroupBox('setting-value-update')
+        gb.setLayout(setting_layout)
+        self.ui.verticalLayout.addWidget(gb)
+        paths = self.app.lq_paths_list()
+        self.setting_comboBox = QComboBox()
+        self.setting_comboBox.setEditable(True)
+        self.setting_comboBox.addItems(paths)
+        self.completer = completer = QCompleter(paths)
+        completer.setCompletionMode(QCompleter.PopupCompletion)
+        completer.setModelSorting(QCompleter.UnsortedModel)
+        completer.setFilterMode(QtCore.Qt.MatchContains)
+        completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
+        self.setting_comboBox.setCompleter(completer)
+        setting_layout.addWidget(self.setting_comboBox)
+        self.setting_lineEdit = QLineEdit()
+        completer = QCompleter(paths + ["read_from_hardware"])
+        completer.setCompletionMode(QCompleter.PopupCompletion)
+        completer.setModelSorting(QCompleter.UnsortedModel)
+        completer.setFilterMode(QtCore.Qt.MatchContains)
+        completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
+        self.setting_lineEdit.setCompleter(completer)
+        self.setting_lineEdit.setToolTip("value used to update. Can be a value, a lq_path or 'read_from_hardware'")
+        setting_layout.addWidget(self.setting_lineEdit)
+        self.setting_pushButton = QPushButton('add setting-value-update')
+        setting_layout.addWidget(self.setting_pushButton)
+        self.setting_pushButton.clicked.connect(self.on_add_setting)
+
+        # change measure
+        measure_layout = QHBoxLayout()
+        gb = QGroupBox('measurement')
+        gb.setLayout(measure_layout)
+        self.ui.verticalLayout.addWidget(gb)
+        measurements = self.app.measurements.keys()
+        self.measure_comboBox = QComboBox()
+        self.measure_comboBox.setEditable(True)
+        self.measure_comboBox.addItems(measurements)
+        self.completer = completer = QCompleter(measurements)
+        completer.setCompletionMode(QCompleter.PopupCompletion)
+        completer.setModelSorting(QCompleter.UnsortedModel)
+        completer.setFilterMode(QtCore.Qt.MatchContains)
+        completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
+        self.measure_comboBox.setCompleter(completer)
+        measure_layout.addWidget(self.measure_comboBox)
+        self.measure_spinBox = QSpinBox()
+        self.measure_spinBox.setValue(1)
+        self.measure_spinBox.setToolTip('number of repeats')
+        measure_layout.addWidget(self.measure_spinBox)
+        self.measure_pushButton = QPushButton('add measurement')
+        measure_layout.addWidget(self.measure_pushButton)
+        self.measure_pushButton.clicked.connect(self.on_add_measure)
+
+        # wait until
+        wait_until_layout = QHBoxLayout()
+        gb = QGroupBox('wait-until')
+        gb.setLayout(wait_until_layout)
+        self.ui.verticalLayout.addWidget(gb)
+        self.wait_until_comboBox = QComboBox()
+        self.wait_until_comboBox.setEditable(True)
+        self.wait_until_comboBox.addItems(paths)
+        self.wait_until_comboBox.setToolTip('setting')
+        self.completer = completer = QCompleter(paths)
+        completer.setCompletionMode(QCompleter.PopupCompletion)
+        completer.setModelSorting(QCompleter.UnsortedModel)
+        completer.setFilterMode(QtCore.Qt.MatchContains)
+        completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
+        self.wait_until_comboBox.setCompleter(completer)
+        wait_until_layout.addWidget(self.wait_until_comboBox)
+        self.wait_until_operator_comboBox = QComboBox()
+        self.wait_until_operator_comboBox.addItems(['=', '<', '>'])
+        wait_until_layout.addWidget(self.wait_until_operator_comboBox)
+        self.wait_until_lineEdit = QLineEdit()
+        self.wait_until_lineEdit.setToolTip('wait until setting reaches this value')
+        wait_until_layout.addWidget(self.wait_until_lineEdit)
+        self.wait_until_pushButton = QPushButton('add wait-until')
+        wait_until_layout.addWidget(self.wait_until_pushButton)
+        self.wait_until_pushButton.clicked.connect(self.on_add_wait_until)
+
+        # timeout
+        time_out_layout = QHBoxLayout()
+        gb = QGroupBox('timeout')
+        gb.setLayout(time_out_layout)
+        self.ui.verticalLayout.addWidget(gb)
+        self.time_out_doubleSpinBox = QDoubleSpinBox()
+        self.time_out_doubleSpinBox.setToolTip('time-out in sec')
+        self.time_out_doubleSpinBox.setMaximum(1e6)
+        self.time_out_doubleSpinBox.setDecimals(3)
+        time_out_layout.addWidget(self.time_out_doubleSpinBox)
+        self.time_out_pushButton = QPushButton('add timeout')
+        time_out_layout.addWidget(self.time_out_pushButton)
+        self.time_out_pushButton.clicked.connect(self.on_add_time_out)
+
+        # function execute              
+        function_execute_layout = QHBoxLayout()
+        gb = QGroupBox('function')
+        gb.setLayout(function_execute_layout)
+        self.ui.verticalLayout.addWidget(gb)
+        self.function_measurement_lineEdit = QLineEdit()
+        completer = QCompleter(measurements)
+        completer.setCompletionMode(QCompleter.PopupCompletion)
+        completer.setModelSorting(QCompleter.UnsortedModel)
+        completer.setFilterMode(QtCore.Qt.MatchContains)
+        completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
+        self.function_measurement_lineEdit.setCompleter(completer)
+        self.function_measurement_lineEdit.setToolTip('measurement name of object that contains the function')
+        function_execute_layout.addWidget(self.function_measurement_lineEdit)
+        self.function_execute_lineEdit = QLineEdit()
+        # TODO list of functions 
+        # completer = QCompleter(functions)
+        # completer.setCompletionMode(QCompleter.PopupCompletion)
+        # completer.setModelSorting(QCompleter.UnsortedModel)
+        # completer.setFilterMode(QtCore.Qt.MatchContains)
+        # completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
+        # self.function_execute_lineEdit.setCompleter(completer)
+        self.function_execute_lineEdit.setToolTip('function to be called')
+        function_execute_layout.addWidget(self.function_execute_lineEdit)
+        self.function_execute_pushButton = QPushButton('add function')
+        function_execute_layout.addWidget(self.function_execute_pushButton)
+        self.function_execute_pushButton.clicked.connect(self.on_add_function_execute)
+
+        # iteration
+        iteration_layout = QHBoxLayout()
+        gb = QGroupBox('iteration')
+        gb.setLayout(iteration_layout)
+        self.ui.verticalLayout.addWidget(gb)
+        self.iteration_comboBox = QComboBox()
+        self.iteration_comboBox.setEditable(True)
+        self.iteration_comboBox.addItems(paths)
+        self.iteration_comboBox.setToolTip('setting')
+        self.completer = completer = QCompleter(paths)
+        completer.setCompletionMode(QCompleter.PopupCompletion)
+        completer.setModelSorting(QCompleter.UnsortedModel)
+        completer.setFilterMode(QtCore.Qt.MatchContains)
+        completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
+        self.iteration_comboBox.setCompleter(completer)
+        iteration_layout.addWidget(self.iteration_comboBox)
+        self.iteration_start_doubleSpinBox = QDoubleSpinBox()
+        self.iteration_start_doubleSpinBox.setToolTip('start value')
+        iteration_layout.addWidget(self.iteration_start_doubleSpinBox)
+        self.iteration_stop_doubleSpinBox = QDoubleSpinBox()
+        self.iteration_stop_doubleSpinBox.setToolTip('stop value')
+        self.iteration_stop_doubleSpinBox.setValue(10)
+        iteration_layout.addWidget(self.iteration_stop_doubleSpinBox)
+        self.iteration_step_doubleSpinBox = QDoubleSpinBox()
+        self.iteration_step_doubleSpinBox.setToolTip('step value')
+        self.iteration_step_doubleSpinBox.setValue(1)
+        iteration_layout.addWidget(self.iteration_step_doubleSpinBox)        
+        for spinBox in [self.iteration_start_doubleSpinBox,
+                        self.iteration_step_doubleSpinBox,
+                        self.iteration_stop_doubleSpinBox]:
+            spinBox.setMinimum(-1e6)
+            spinBox.setMaximum(1e6)
+            spinBox.setDecimals(6)
+        self.iteration_pushButton = QPushButton('add iteration')
+        iteration_layout.addWidget(self.iteration_pushButton)
+        self.iteration_pushButton.clicked.connect(self.on_add_iteration)
+        
+        # key events
+        self.listWidget.keyReleaseEvent = self._keyReleaseEvent
+    
+    def _keyReleaseEvent(self, event):
+        if event.key() == QtCore.Qt.Key_Delete:
+            self.on_remove_item()
+
+    def on_add_setting(self):
+        path = self.setting_comboBox.currentText()
+        val = self.setting_lineEdit.text()
+        if val == 'read_from_hardware':
+            self.add_listItem({'type':'read_from_hardware', 'setting':path})
+        else:
+            val = self.app.lq_path(path).coerce_to_type(val)
+            self.add_listItem({'type':'update-setting', 'setting':path, 'value':val})
+        
+    def on_add_wait_until(self):
+        path = self.wait_until_comboBox.currentText()
+        o = self.wait_until_operator_comboBox.currentText()
+        val = self.wait_until_lineEdit.text()
+        val = self.app.lq_path(path).coerce_to_type(val)
+        self.add_listItem({'type':'wait-until', 'setting':path, 'operator':o, 'value':val})
+
+    def on_add_time_out(self):
+        t = self.time_out_doubleSpinBox.value()
+        self.add_listItem({'type':'timeout', 'time':t})
+
+    def on_add_measure(self):
+        k = self.measure_comboBox.currentText()
+        reps = self.measure_spinBox.value()
+        self.add_listItem({'type':'measurement', 'measurement':k, 'repetitions':reps})
+
+    def on_add_function_execute(self):
+        f = self.function_execute_lineEdit.text()
+        m = self.function_measurement_lineEdit.text()
+        self.add_listItem({'type':'function', 'measurement':m, 'function':f})
+    
+    def on_add_iteration(self):    
+        path = self.iteration_comboBox.currentText() 
+        start = self.iteration_start_doubleSpinBox.value()
+        stop = self.iteration_stop_doubleSpinBox.value()
+        step = self.iteration_step_doubleSpinBox.value()
+        values = list(np.arange(start, stop, step)) 
+        d = {'type':'start-iteration', 'setting':path, 'values':values}
+        self.add_listItem(d)
+        d = {'type':'end-iteration', 'setting':path, 'values':values}
+        self.add_listItem(d)        
+        
+    def add_listItem(self, d, text=None, row=None):
+        if row == None:
+            row = self.listWidget.currentIndex().row()
+        if d['type'] == 'start-iteration':
+            item = StartIterationListWidgetItem(self.app, self, d, text)
+        elif d['type'] == 'end-iteration':
+            item = EndIterationListWidgetItem(self.app, self, d, text)
+        else:
+            item = ListItem(self.app, self, d, text)
+        self.listWidget.insertItem(row + 1, item)
+        self.listWidget.setCurrentRow(row + 1)
+
+    def on_remove_item(self):
+        self.listWidget.takeItem(self.listWidget.currentRow())
+
+    def on_save(self):
+        fname, _ = QtWidgets.QFileDialog.getSaveFileName(self.ui, caption=u'Save Sequence', filter=u"Sequence (*.json)")
+        if fname:
+            self.save_to_file(fname)
+        return fname
+
+    def save_to_file(self, fname):
+        l = []
+        for i in range(self.listWidget.count()):
+            item = self.listWidget.item(i)
+            l.append(item.d)
+            
+        with open(fname, "w+") as f:
+            f.write(json.dumps(l, indent=1))
+
+    def on_load(self):
+        fname, _ = QtWidgets.QFileDialog.getOpenFileName(None, filter=u"Sequence (*.json)")
+        if fname:
+            self.load_file(fname)
+        return fname
+
+    def load_file(self, fname):
+        self.listWidget.clear()
+        with open(fname, "r") as f:
+            lines = json.loads(f.read())
+        for d in lines:
+            self.add_listItem(d)
+
+    def on_item_clicked(self, item):
+        d = item.d
+        
+        if d['type'] == 'update-setting':
+            self.setting_comboBox.setCurrentText(d['setting'])
+            if self.app.lq_path(d['setting']).dtype == bool:
+                val = {False:'False', True:'True'}[d['value']]
+            else:
+                val = str(d['value'])
+            self.setting_lineEdit.setText(val)
+            
+        if d['type'] == 'read_from_hardware':
+            self.setting_comboBox.setCurrentText(d['setting'])
+            self.setting_lineEdit.setText('read_from_hardware')
+
+        if d['type'] == 'wait-until':
+            self.wait_until_comboBox.setCurrentText(d['setting'])
+            self.wait_until_operator_comboBox.setCurrentText(d['operator'])
+            if self.app.lq_path(d['setting']).dtype == bool:
+                val = {False:'False', True:'True'}[d['value']]
+            else:
+                val = str(d['value'])
+            self.wait_until_lineEdit.setText(str(val))
+
+        if d['type'] == 'measurement':
+            self.measure_comboBox.setCurrentText(d['measurement'])
+            self.measure_spinBox.setValue(d['repetitions'])
+
+        if d['type'] == 'timeout':
+            self.time_out_doubleSpinBox.setValue(d['time'])
+
+        if d['type'] == 'function':
+            self.function_measurement_lineEdit.setText(d['measurement'])
+            self.function_execute_lineEdit.setText(d['setting'])
+
+    def run(self):
+        N = self.listWidget.count()
+        
+        # link start and end iter-items and also reset items
+        start_iter_items = {}
+        for i in range(N):
+            item = self.listWidget.item(i)            
+            if type(item) == StartIterationListWidgetItem:
+                H = item.d['setting'] + repr(item.d['values'])  # Hash value
+                start_iter_items.update({H:item})
+            if type(item) == EndIterationListWidgetItem:
+                H = item.d['setting'] + repr(item.d['values'])  # Hash value
+                s_item = start_iter_items.pop(H)
+                item.set_startIterationWidgetItem(s_item)
+                s_item.set_endIterationWidgetItem(item)
+            item.reset()
+        if not len(start_iter_items) == 0:
+            print("invalid list", start_iter_items)
+        
+        for q in range(self.settings['cycles']):
+            if self.interrupt_measurement_called:
+                break
+            
+            j = 0
+            while j < N:
+                # print('current j', j, N)
+                self.current_item = item = self.listWidget.item(j)
+    
+                resp = item.visit()
+                if resp != None:
+                    # jump to item returned
+                    j = self.listWidget.row(resp)
+                else:
+                    # go to next item
+                    j += 1
+                if self.interrupt_measurement_called:
+                    break
+                
+    def post_run(self):
+        self.current_item = None
+
+    def update_display(self):
+        for i in range(self.listWidget.count()):
+            item = self.listWidget.item(i)
+            if item == self.current_item:
+                item.setBackground(QtCore.Qt.green)
+            else:
+                item.setBackground(QtCore.Qt.white)
+
+    def shutdown(self):
+        os.system("shutdown /s /f /t 1")
+    
+    def restart(self):
+        os.system("restart /r /f /t 1")
+        
+        
+class ListItem(QListWidgetItem):
+
+    # Future Plans: make a ListItem for each type
+    def __init__(self, app, measure, d=dict(), text=None):    
+        QListWidgetItem.__init__(self)
+        self.app = app
+        self.measure = measure
+        self.d = d
+        self.set_appearance(text)
+        
+    def set_appearance(self, text=None):
+        if text == None:
+            x = [f'{val}' for key, val in self.d.items() if key != 'type']
+            text = f"{self.d['type']}: {' '.join(x)}" 
+        self.setText(text)
+        
+    def visit(self):
+        d = self.d
+        if d['type'] == 'update-setting':
+            v = d['value']                        
+            try:
+                v = self.app.lq_path(v).val
+            except:
+                pass
+            self.app.lq_path(d['setting']).update_value(v)
+            
+        if d['type'] == 'read_from_hardware':
+            self.app.lq_path(d['setting']).read_from_hardware()
+
+        if d['type'] == 'measurement':
+            measure = self.app.measurements[d['measurement']]
+            for i in range(d['repetitions']):
+                self.measure.start_nested_measure_and_wait(measure, nested_interrupt=False)
+
+        if d['type'] == 'wait-until':
+            relate = {'=':operator.eq, '>':operator.gt, '<':operator.lt}[d['operator']]
+            lq = self.app.lq_path(d['setting'])
+            while True:                        
+                if relate(lq.val, d['value']) or self.measure.interrupt_measurement_called:
+                    break
+                time.sleep(0.05)
+
+        if d['type'] == 'timeout':
+            t0 = time.time()
+            while True:
+                dt = time.time() - t0
+                if self.measure.interrupt_measurement_called or dt > d['time']:
+                    break
+                time.sleep(0.05)
+            
+        if d['type'] == 'function':
+            measure = self.app.measurements[d['measurement']]
+            getattr(measure, d['function'])()
+
+        time.sleep(0.05)
+    
+    def reset(self):
+        pass
+    
+        
+class StartIterationListWidgetItem(ListItem):
+    
+    def __init__(self, app, measure, d, text=None):    
+        ListItem.__init__(self, app=app, measure=measure, d=d, text=text)
+        self.lq = self.app.lq_path(d['setting'])
+        self.values = self.d['values']
+        
+    def visit(self):
+        if self.idx == len(self.values) - 1: 
+            # next time end-iteration is visited the loop breaks
+            self.endIterationListWidgetItem.break_next = True
+        else:
+            self.lq.update_value(self.values[self.idx])
+            self.idx += 1
+        self.update_text()
+        
+    def reset(self):
+        self.idx = 0
+        self.update_text()
+                    
+    def set_endIterationWidgetItem(self, endIterationListWidgetItem):
+        self.endIterationListWidgetItem = endIterationListWidgetItem
+            
+    def update_text(self):
+        text = self.text().split(' - ')[0]
+        pct = 100.0 * (self.idx) / len(self.values)
+        self.setText(text + f' - {pct: 1.0f} %')
+
+    
+class EndIterationListWidgetItem(ListItem):
+
+    def __init__(self, app, measure, d, text=None):    
+        ListItem.__init__(self, app=app, measure=measure, d=d, text=text)
+        self.break_next = False
+        
+    def visit(self):
+        self.update_text()
+        if self.break_next:
+            return None
+        else:
+            return self.startIterationWidgetItem
+        
+    def reset(self):
+        self.break_next = False
+        self.update_text()
+        
+    def set_startIterationWidgetItem(self, startIterationWidgetItem):
+        self.startIterationWidgetItem = startIterationWidgetItem
+        
+    def update_text(self):
+        text = self.text().split(' - ')[0]
+        pct = 100.0 * (self.startIterationWidgetItem.idx) / len(self.startIterationWidgetItem.values)
+        self.setText(text + f' - {pct: 1.0f} %')
+
+    
+class SweepSequencer(Sequencer):
+    
+    name = 'sweep_sequencer'
+    
+    def setup(self):
+        Sequencer.setup(self)
+        self.range = self.settings.New_Range('range', include_sweep_type=True, initials=[67, 410, 10],
+                            description='''use measurement/sweep_sequencer/current_range_value to 
+                                           update the setting you want to sweep''',
+                            spinbox_decimals=5)
+        self.settings.New('current_range_value', ro=True)
+        self.settings.New('ignore_sweep', bool, initial=False)
+        
+    def setup_figure(self):
+        Sequencer.setup_figure(self)
+        layout = QHBoxLayout()
+        layout.addWidget(self.range.New_UI())
+        layout.addWidget(self.settings.New_UI(['current_range_value', 'ignore_sweep']))
+        self.ui.verticalLayout.insertLayout(1, layout)
+        self.setting_lineEdit.setText("measurement/sweep_sequencer/current_range_value")
+                
+    def run(self):
+        if self.settings['ignore_sweep']:
+            Sequencer.run(self)
+        else:
+            for i, x in enumerate(self.range.sweep_array):
+                if self.interrupt_measurement_called:
+                    break
+                self.settings['current_range_value'] = x
+                # print(self.name, 'current_range_value', x)
+                self.set_progress(100.0 * i / len(self.range.sweep_array))
+                Sequencer.run(self)
