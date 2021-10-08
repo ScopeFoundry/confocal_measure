@@ -15,6 +15,7 @@ from PyQt5.QtWidgets import QAbstractItemView, QSpinBox, QLineEdit, \
     QListWidgetItem
 import json
 import numpy as np
+from builtins import getattr
 
 
 class Sequencer(Measurement):
@@ -23,7 +24,7 @@ class Sequencer(Measurement):
 
     def setup(self):
         self.settings.New('cycles', int, initial=1,
-                          description='number of times the sequence is eadded')
+                          description='number of times the sequence is executed')
 
     def setup_figure(self):
         self.ui = load_qt_ui_file(sibling_path(__file__, 'sequencer.ui'))
@@ -41,6 +42,7 @@ class Sequencer(Measurement):
 
         # Remove Item Button
         layout = QHBoxLayout()
+        self.ui.verticalLayout.addLayout(layout)
         self.remove_pushButton = QPushButton('remove selected item')
         self.remove_pushButton.clicked.connect(self.on_remove_item)
         layout.addWidget(self.remove_pushButton)
@@ -50,11 +52,13 @@ class Sequencer(Measurement):
         btn = QPushButton('load list ...')
         btn.clicked.connect(self.on_load)
         layout.addWidget(btn)
-        self.ui.verticalLayout.addLayout(layout)
+        btn = QPushButton('run selected item')
+        btn.clicked.connect(self.on_run_time)
+        layout.addWidget(btn)
 
         # change setting
         setting_layout = QHBoxLayout()
-        gb = QGroupBox('setting-value-update')
+        gb = QGroupBox('update-setting and read_from_hardware')
         gb.setLayout(setting_layout)
         self.ui.verticalLayout.addWidget(gb)
         paths = self.app.lq_paths_list()
@@ -77,7 +81,7 @@ class Sequencer(Measurement):
         self.setting_lineEdit.setCompleter(completer)
         self.setting_lineEdit.setToolTip("value used to update. Can be a value, a lq_path or 'read_from_hardware'")
         setting_layout.addWidget(self.setting_lineEdit)
-        self.setting_pushButton = QPushButton('add setting-value-update')
+        self.setting_pushButton = QPushButton('add update-setting')
         setting_layout.addWidget(self.setting_pushButton)
         self.setting_pushButton.clicked.connect(self.on_add_setting)
 
@@ -257,6 +261,7 @@ class Sequencer(Measurement):
         self.add_listItem(d)
         d = {'type':'end-iteration', 'setting':path, 'values':values}
         self.add_listItem(d)        
+        self.link_iteration_items()
         
     def add_listItem(self, d, text=None, row=None):
         if row == None:
@@ -271,7 +276,14 @@ class Sequencer(Measurement):
         self.listWidget.setCurrentRow(row + 1)
 
     def on_remove_item(self):
-        self.listWidget.takeItem(self.listWidget.currentRow())
+        item = self.listWidget.takeItem(self.listWidget.currentRow())
+        for s in ['start_iteration_item', 'end_iteration_item']:
+            try:
+                item2 = self.listWidget.takeItem(self.listWidget.row(getattr(item, s)))
+                del item2
+            except:
+                pass
+        del item
 
     def on_save(self):
         fname, _ = QtWidgets.QFileDialog.getSaveFileName(self.ui, caption=u'Save Sequence', filter=u"Sequence (*.json)")
@@ -300,6 +312,17 @@ class Sequencer(Measurement):
             lines = json.loads(f.read())
         for d in lines:
             self.add_listItem(d)
+
+    def on_run_time(self):
+        self.listWidget.currentItem().visit()
+    
+    def on_run_item_and_proceed(self):
+        item = self.listWidget.currentItem()
+        next_item = item.visit()
+        if next_item == None:
+            row = self.listWidget.row(item)
+            next_item = self.listWidget.item(row + 1)
+        self.listWidget.setCurrentItem(next_item)        
 
     def on_item_clicked(self, item):
         d = item.d
@@ -335,30 +358,46 @@ class Sequencer(Measurement):
         if d['type'] == 'function':
             self.function_measurement_lineEdit.setText(d['measurement'])
             self.function_execute_lineEdit.setText(d['setting'])
+            
+        if 'iteration' in d['type']:
+            self.iteration_start_doubleSpinBox.setValue(d['values'][0])
+            step = d['values'][1] - d['values'][0]
+            self.iteration_step_doubleSpinBox.setValue(step)
+            self.iteration_stop_doubleSpinBox.setValue(d['values'][-1] + step)
 
-    def run(self):
-        N = self.listWidget.count()
-        
-        # link start and end iter-items and also reset items
-        start_iter_items = {}
-        for i in range(N):
+    def link_iteration_items(self):
+        start_iter_items = []
+        for i in range(self.listWidget.count()):
             item = self.listWidget.item(i)            
-            if type(item) == StartIterationListWidgetItem:
-                H = item.d['setting'] + repr(item.d['values'])  # Hash value
-                start_iter_items.update({H:item})
-            if type(item) == EndIterationListWidgetItem:
-                H = item.d['setting'] + repr(item.d['values'])  # Hash value
-                s_item = start_iter_items.pop(H)
-                item.set_startIterationWidgetItem(s_item)
-                s_item.set_endIterationWidgetItem(item)
-            item.reset()
+            if item.d['type'] == 'start-iteration':
+                # H = item.d['setting'] + repr(item.d['values'])  # Hash value
+
+                start_iter_items.append(item)
+            if item.d['type'] == 'end-iteration':
+                # H = item.d['setting'] + repr(item.d['values'])  # Hash value
+                s_item = start_iter_items.pop()
+                item.set_start_iteration_item(s_item)
+                s_item.set_end_iteration_item(item)
+                
+            print(item.d['type'], start_iter_items)
         if not len(start_iter_items) == 0:
             print("invalid list", start_iter_items)
-        
+        else:
+            print('iter items linked')
+
+    def run(self):
+
+        self.link_iteration_items()
+
+        N = self.listWidget.count()
+        for i in range(N):
+            self.listWidget.item(i).reset()
+
         for q in range(self.settings['cycles']):
             if self.interrupt_measurement_called:
                 break
             
+            # go through list            
             j = 0
             while j < N:
                 # print('current j', j, N)
@@ -458,11 +497,12 @@ class StartIterationListWidgetItem(ListItem):
         ListItem.__init__(self, app=app, measure=measure, d=d, text=text)
         self.lq = self.app.lq_path(d['setting'])
         self.values = self.d['values']
+        self.index = 0
         
     def visit(self):
         if self.idx == len(self.values) - 1: 
             # next time end-iteration is visited the loop breaks
-            self.endIterationListWidgetItem.break_next = True
+            self.end_iteration_item.break_next = True
         else:
             self.lq.update_value(self.values[self.idx])
             self.idx += 1
@@ -472,12 +512,12 @@ class StartIterationListWidgetItem(ListItem):
         self.idx = 0
         self.update_text()
                     
-    def set_endIterationWidgetItem(self, endIterationListWidgetItem):
-        self.endIterationListWidgetItem = endIterationListWidgetItem
+    def set_end_iteration_item(self, end_iteration_item):
+        self.end_iteration_item = end_iteration_item
             
     def update_text(self):
         text = self.text().split(' - ')[0]
-        pct = 100.0 * (self.idx) / len(self.values)
+        pct = 100.0 * (self.idx) / (len(self.values) - 1)
         self.setText(text + f' - {pct: 1.0f} %')
 
     
@@ -490,21 +530,26 @@ class EndIterationListWidgetItem(ListItem):
     def visit(self):
         self.update_text()
         if self.break_next:
+            self.start_iteration_item.reset()
+            self.reset()
             return None
         else:
-            return self.startIterationWidgetItem
+            return self.start_iteration_item
         
     def reset(self):
         self.break_next = False
         self.update_text()
         
-    def set_startIterationWidgetItem(self, startIterationWidgetItem):
-        self.startIterationWidgetItem = startIterationWidgetItem
+    def set_start_iteration_item(self, start_iteration_item):
+        self.start_iteration_item = start_iteration_item
         
     def update_text(self):
-        text = self.text().split(' - ')[0]
-        pct = 100.0 * (self.startIterationWidgetItem.idx) / len(self.startIterationWidgetItem.values)
-        self.setText(text + f' - {pct: 1.0f} %')
+        try:
+            text = self.text().split(' - ')[0]
+            pct = 100.0 * (self.start_iteration_item.idx) / (len(self.start_iteration_item.values) - 1)
+            self.setText(text + f' - {pct: 1.0f} %')
+        except:
+            pass
 
     
 class SweepSequencer(Sequencer):
