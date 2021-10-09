@@ -52,7 +52,7 @@ class Sequencer(Measurement):
         btn = QPushButton('load list ...')
         btn.clicked.connect(self.on_load)
         layout.addWidget(btn)
-        btn = QPushButton('run selected item (UNSAFE)')
+        btn = QPushButton('run selected item')
         btn.clicked.connect(self.on_run_item_and_proceed)
         layout.addWidget(btn)
 
@@ -316,25 +316,26 @@ class Sequencer(Measurement):
             self.add_listItem(d)
 
     def on_run_item(self):
-        self.listWidget.currentItem().visit()
+        item = self.listWidget.currentItem()
+        if item.d['type'] == 'measurement':
+            print('WARNING measurement not supported without running threat')
+            return (item, None)
+        else:
+            return (item, self.listWidget.currentItem().visit())
     
     def on_run_item_and_proceed(self):
-        item = self.listWidget.currentItem()
-        next_item = item.visit()
+        item, next_item = self.on_run_item()
         if next_item == None:
             row = self.listWidget.row(item)
             next_item = self.listWidget.item(row + 1)
-        self.listWidget.setCurrentItem(next_item)        
+        self.listWidget.setCurrentItem(next_item)
 
     def on_item_clicked(self, item):
         d = item.d
         
         if d['type'] == 'update-setting':
             self.setting_comboBox.setCurrentText(d['setting'])
-            if self.app.lq_path(d['setting']).dtype == bool:
-                val = {False:'False', True:'True'}[d['value']]
-            else:
-                val = str(d['value'])
+            val = self.app.lq_path(d['setting']).coerce_to_str(d['value'])
             self.setting_lineEdit.setText(val)
             
         if d['type'] == 'read_from_hardware':
@@ -344,11 +345,8 @@ class Sequencer(Measurement):
         if d['type'] == 'wait-until':
             self.wait_until_comboBox.setCurrentText(d['setting'])
             self.wait_until_operator_comboBox.setCurrentText(d['operator'])
-            if self.app.lq_path(d['setting']).dtype == bool:
-                val = {False:'False', True:'True'}[d['value']]
-            else:
-                val = str(d['value'])
-            self.wait_until_lineEdit.setText(str(val))
+            val = self.app.lq_path(d['setting']).coerce_to_str(d['value'])
+            self.wait_until_lineEdit.setText(val)
 
         if d['type'] == 'measurement':
             self.measure_comboBox.setCurrentText(d['measurement'])
@@ -454,9 +452,12 @@ class ListItem(QListWidgetItem):
             self.app.lq_path(d['setting']).read_from_hardware()
 
         if d['type'] == 'measurement':
-            measure = self.app.measurements[d['measurement']]
+            m = self.app.measurements[d['measurement']]
             for i in range(d['repetitions']):
-                self.measure.start_nested_measure_and_wait(measure, nested_interrupt=False)
+                try:
+                    self.measure.start_nested_measure_and_wait(m, nested_interrupt=False)
+                except:
+                    print(m.name, 'failed')
 
         if d['type'] == 'wait-until':
             relate = {'=':operator.eq, '>':operator.gt, '<':operator.lt}[d['operator']]
