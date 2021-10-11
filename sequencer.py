@@ -9,7 +9,8 @@ import time
 import os
 from ScopeFoundry.helper_funcs import load_qt_ui_file, sibling_path
 from PyQt5.Qt import QListWidget, QCompleter, QComboBox, \
-    QHBoxLayout, QPushButton, QGroupBox, QDoubleSpinBox
+    QHBoxLayout, QPushButton, QGroupBox, QDoubleSpinBox, QVBoxLayout, QCheckBox, \
+    QWidget
 from qtpy import QtCore, QtWidgets
 from PyQt5.QtWidgets import QAbstractItemView, QSpinBox, QLineEdit, \
     QListWidgetItem
@@ -25,7 +26,7 @@ class Sequencer(Measurement):
     def setup(self):
         self.settings.New('cycles', int, initial=1,
                           description='number of times the sequence is executed')
-
+        
     def setup_figure(self):
         self.ui = load_qt_ui_file(sibling_path(__file__, 'sequencer.ui'))
 
@@ -40,7 +41,7 @@ class Sequencer(Measurement):
         self.ui.verticalLayout.addWidget(self.listWidget)
         self.listWidget.itemPressed.connect(self.on_item_clicked)
 
-        # Remove Item Button
+        # controls
         layout = QHBoxLayout()
         self.ui.verticalLayout.addLayout(layout)
         self.remove_pushButton = QPushButton('remove selected item')
@@ -55,16 +56,24 @@ class Sequencer(Measurement):
         btn = QPushButton('run selected item')
         btn.clicked.connect(self.on_run_item_and_proceed)
         layout.addWidget(btn)
-
-        # change setting
+        c = QCheckBox('show|hide editor')
+        editor_widget = QWidget()
+        editor_layout = QVBoxLayout(editor_widget)
+        c.clicked[bool].connect(editor_widget.setVisible)
+        layout.addWidget(c)
+        c.setChecked(True)
+        self.ui.verticalLayout.addWidget(editor_widget)
+        
+        # setting-update
         setting_layout = QHBoxLayout()
         gb = QGroupBox('update-setting and read_from_hardware')
         gb.setLayout(setting_layout)
-        self.ui.verticalLayout.addWidget(gb)
+        editor_layout.addWidget(gb)
         paths = self.app.lq_paths_list()
         self.setting_comboBox = QComboBox()
         self.setting_comboBox.setEditable(True)
         self.setting_comboBox.addItems(paths)
+        self.setting_comboBox.setToolTip('setting to update')
         self.completer = completer = QCompleter(paths)
         completer.setCompletionMode(QCompleter.PopupCompletion)
         completer.setModelSorting(QCompleter.UnsortedModel)
@@ -79,17 +88,17 @@ class Sequencer(Measurement):
         completer.setFilterMode(QtCore.Qt.MatchContains)
         completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
         self.setting_lineEdit.setCompleter(completer)
-        self.setting_lineEdit.setToolTip("value used to update. Can be a value, a lq_path or 'read_from_hardware'")
+        self.setting_lineEdit.setToolTip("value used to update. Can be a value, a setting or 'read_from_hardware'")
         setting_layout.addWidget(self.setting_lineEdit)
         self.setting_pushButton = QPushButton('add update-setting')
         setting_layout.addWidget(self.setting_pushButton)
         self.setting_pushButton.clicked.connect(self.on_add_setting)
 
-        # change measure
+        # measurement
         measure_layout = QHBoxLayout()
         gb = QGroupBox('measurement')
         gb.setLayout(measure_layout)
-        self.ui.verticalLayout.addWidget(gb)
+        editor_layout.addWidget(gb)
         measurements = self.app.measurements.keys()
         self.measure_comboBox = QComboBox()
         self.measure_comboBox.setEditable(True)
@@ -109,11 +118,11 @@ class Sequencer(Measurement):
         measure_layout.addWidget(self.measure_pushButton)
         self.measure_pushButton.clicked.connect(self.on_add_measure)
 
-        # wait until
+        # wait-until
         wait_until_layout = QHBoxLayout()
         gb = QGroupBox('wait-until')
         gb.setLayout(wait_until_layout)
-        self.ui.verticalLayout.addWidget(gb)
+        editor_layout.addWidget(gb)
         self.wait_until_comboBox = QComboBox()
         self.wait_until_comboBox.setEditable(True)
         self.wait_until_comboBox.addItems(paths)
@@ -139,7 +148,7 @@ class Sequencer(Measurement):
         time_out_layout = QHBoxLayout()
         gb = QGroupBox('timeout')
         gb.setLayout(time_out_layout)
-        self.ui.verticalLayout.addWidget(gb)
+        editor_layout.addWidget(gb)
         self.time_out_doubleSpinBox = QDoubleSpinBox()
         self.time_out_doubleSpinBox.setToolTip('time-out in sec')
         self.time_out_doubleSpinBox.setMaximum(1e6)
@@ -153,7 +162,7 @@ class Sequencer(Measurement):
         function_execute_layout = QHBoxLayout()
         gb = QGroupBox('function')
         gb.setLayout(function_execute_layout)
-        self.ui.verticalLayout.addWidget(gb)
+        editor_layout.addWidget(gb)
         self.function_measurement_lineEdit = QLineEdit()
         completer = QCompleter(measurements)
         completer.setCompletionMode(QCompleter.PopupCompletion)
@@ -181,7 +190,7 @@ class Sequencer(Measurement):
         iteration_layout = QHBoxLayout()
         gb = QGroupBox('iteration')
         gb.setLayout(iteration_layout)
-        self.ui.verticalLayout.addWidget(gb)
+        editor_layout.addWidget(gb)
         self.iteration_comboBox = QComboBox()
         self.iteration_comboBox.setEditable(True)
         self.iteration_comboBox.addItems(paths)
@@ -213,6 +222,32 @@ class Sequencer(Measurement):
         self.iteration_pushButton = QPushButton('add iteration')
         iteration_layout.addWidget(self.iteration_pushButton)
         self.iteration_pushButton.clicked.connect(self.on_add_iteration)
+        
+        # interrupt-if
+        gb = QGroupBox('interrupt-if')
+        gb.setToolTip(f'{self.name} interrupts if condition is met')
+        interrupt_if_layout = QHBoxLayout(gb)
+        editor_layout.addWidget(gb)
+        self.interrupt_if_comboBox = QComboBox()
+        self.interrupt_if_comboBox.setEditable(True)
+        self.interrupt_if_comboBox.addItems(paths)
+        self.interrupt_if_comboBox.setToolTip('setting')
+        self.completer = completer = QCompleter(paths)
+        completer.setCompletionMode(QCompleter.PopupCompletion)
+        completer.setModelSorting(QCompleter.UnsortedModel)
+        completer.setFilterMode(QtCore.Qt.MatchContains)
+        completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
+        self.interrupt_if_comboBox.setCompleter(completer)
+        interrupt_if_layout.addWidget(self.interrupt_if_comboBox)
+        self.interrupt_if_operator_comboBox = QComboBox()
+        self.interrupt_if_operator_comboBox.addItems(['=', '<', '>'])
+        interrupt_if_layout.addWidget(self.interrupt_if_operator_comboBox)
+        self.interrupt_if_lineEdit = QLineEdit()
+        interrupt_if_layout.addWidget(self.interrupt_if_lineEdit)
+        self.interrupt_if_pushButton = QPushButton('add interrupt-if')
+        interrupt_if_layout.addWidget(self.interrupt_if_pushButton)
+        self.interrupt_if_pushButton.clicked.connect(self.on_add_interrupt_if)
+        
         
         # key events
         self.listWidget.keyReleaseEvent = self._keyReleaseEvent
@@ -265,6 +300,13 @@ class Sequencer(Measurement):
         self.add_listItem(d)        
         self.link_iteration_items()
         
+    def on_add_interrupt_if(self):
+        path = self.interrupt_if_comboBox.currentText()
+        o = self.interrupt_if_operator_comboBox.currentText()
+        val = self.interrupt_if_lineEdit.text()
+        val = self.app.lq_path(path).coerce_to_type(val)
+        self.add_listItem({'type':'interrupt-if', 'setting':path, 'operator':o, 'value':val})
+                
     def add_listItem(self, d, text=None, row=None):
         if row == None:
             row = self.listWidget.currentIndex().row()
@@ -365,6 +407,12 @@ class Sequencer(Measurement):
             self.iteration_step_doubleSpinBox.setValue(step)
             self.iteration_stop_doubleSpinBox.setValue(d['values'][-1] + step)
 
+        if d['type'] == 'interrupt-if':
+            self.interrupt_if_comboBox.setCurrentText(d['setting'])
+            self.interrupt_if_operator_comboBox.setCurrentText(d['operator'])
+            val = self.app.lq_path(d['setting']).coerce_to_str(d['value'])
+            self.interrupt_if_lineEdit.setText(val)
+            
     def link_iteration_items(self):
         start_iter_items = []
         for i in range(self.listWidget.count()):
@@ -425,14 +473,14 @@ class Sequencer(Measurement):
 class ListItem(QListWidgetItem):
 
     # Future Plans: make a ListItem for each type
-    def __init__(self, app, measure, d=dict(), text=None):    
+    def __init__(self, app, measure, d={'type':'undefined'}, text=None):    
         QListWidgetItem.__init__(self)
         self.app = app
         self.measure = measure
         self.d = d
-        self.set_appearance(text)
+        self.update_appearance(text)
         
-    def set_appearance(self, text=None):
+    def update_appearance(self, text=None):
         if text == None:
             x = [f'{val}' for key, val in self.d.items() if key != 'type']
             text = f"{self.d['type']}: {' '.join(x)}" 
@@ -479,6 +527,12 @@ class ListItem(QListWidgetItem):
             measure = self.app.measurements[d['measurement']]
             getattr(measure, d['function'])()
 
+        if d['type'] == 'interrupt-if':
+            relate = {'=':operator.eq, '>':operator.gt, '<':operator.lt}[d['operator']]
+            lq = self.app.lq_path(d['setting'])
+            if relate(lq.val, d['value']):
+                self.measure.interrupt()
+
         time.sleep(0.05)
     
     def reset(self):
@@ -491,19 +545,18 @@ class StartIterationListWidgetItem(ListItem):
         ListItem.__init__(self, app=app, measure=measure, d=d, text=text)
         self.lq = self.app.lq_path(d['setting'])
         self.values = self.d['values']
-        self.idx = 0
-        
+        self.reset()
+                
     def visit(self):
+        self.idx += 1
         if self.idx == len(self.values) - 1: 
             # next time end-iteration is visited the loop breaks
             self.end_iteration_item.break_next = True
-        else:
-            self.lq.update_value(self.values[self.idx])
-            self.idx += 1
+        self.lq.update_value(self.values[self.idx])
         self.update_text()
         
     def reset(self):
-        self.idx = 0
+        self.idx = -1
         self.update_text()
                     
     def set_end_iteration_item(self, end_iteration_item):
@@ -511,8 +564,12 @@ class StartIterationListWidgetItem(ListItem):
             
     def update_text(self):
         text = self.text().split(' - ')[0]
-        pct = 100.0 * (self.idx) / (len(self.values) - 1)
-        self.setText(text + f' - {pct: 1.0f} %')
+        pct = 100.0 * (self.idx + 1) / (len(self.values))
+        if self.idx >= 0:
+            texts = [text, f"({self.values[self.idx]})", f'{pct: 1.0f}%']
+        else:
+            texts = [text, f'{pct: 1.0f}%']
+        self.setText(" - ".join(texts))
 
     
 class EndIterationListWidgetItem(ListItem):
@@ -538,12 +595,12 @@ class EndIterationListWidgetItem(ListItem):
         self.start_iteration_item = start_iteration_item
         self.d['values'] = start_iteration_item.d['values'][:]
         self.d['setting'] = start_iteration_item.d['setting'][:]
-        self.set_appearance()
+        self.update_appearance()
         
     def update_text(self):
         try:
             text = self.text().split(' - ')[0]
-            pct = 100.0 * (self.start_iteration_item.idx) / (len(self.start_iteration_item.values) - 1)
+            pct = 100.0 * (self.start_iteration_item.idx + 1) / (len(self.start_iteration_item.values))
             self.setText(text + f' - {pct: 1.0f} %')
         except:
             pass
