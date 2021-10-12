@@ -294,14 +294,14 @@ class Sequencer(Measurement):
         if val == 'read_from_hardware':
             self.add_listItem({'type':'read_from_hardware', 'setting':path})
         else:
-            val = self.app.lq_path(path).coerce_to_type(val)
+            #val = self.app.lq_path(path).coerce_to_type(val)
             self.add_listItem({'type':'update-setting', 'setting':path, 'value':val})
         
     def on_add_wait_until(self):
         path = self.wait_until_comboBox.currentText()
         o = self.wait_until_operator_comboBox.currentText()
         val = self.wait_until_lineEdit.text()
-        val = self.app.lq_path(path).coerce_to_type(val)
+        #val = self.app.lq_path(path).coerce_to_type(val)
         self.add_listItem({'type':'wait-until', 'setting':path, 'operator':o, 'value':val})
 
     def on_add_time_out(self):
@@ -334,7 +334,7 @@ class Sequencer(Measurement):
         path = self.interrupt_if_comboBox.currentText()
         o = self.interrupt_if_operator_comboBox.currentText()
         val = self.interrupt_if_lineEdit.text()
-        val = self.app.lq_path(path).coerce_to_type(val)
+        #val = self.app.lq_path(path).coerce_to_type(val)
         self.add_listItem({'type':'interrupt-if', 'setting':path, 'operator':o, 'value':val})
                 
     def add_listItem(self, d, text=None, row=None):
@@ -552,10 +552,10 @@ class ListItem(QListWidgetItem):
             except:
                 pass
             
-            #if isinstance(v, str):
-            #    if '__' in v:        
-            #        letter = v[v.find('__') + 2]
-            #        v = self.measure.iter_values[letter]
+            if isinstance(v, str):
+                if '__' in v:        
+                    letter = v[v.find('__') + 2]
+                    v = self.measure.iter_values[letter]
             self.app.lq_path(d['setting']).update_value(v)
             
         if d['type'] == 'read_from_hardware':
@@ -572,8 +572,9 @@ class ListItem(QListWidgetItem):
         if d['type'] == 'wait-until':
             relate = {'=':operator.eq, '>':operator.gt, '<':operator.lt}[d['operator']]
             lq = self.app.lq_path(d['setting'])
+            val = lq.coerce_to_type(d['value'])
             while True:                        
-                if relate(lq.val, d['value']) or self.measure.interrupt_measurement_called:
+                if relate(lq.val, val) or self.measure.interrupt_measurement_called:
                     break
                 time.sleep(0.05)
 
@@ -592,7 +593,8 @@ class ListItem(QListWidgetItem):
         if d['type'] == 'interrupt-if':
             relate = {'=':operator.eq, '>':operator.gt, '<':operator.lt}[d['operator']]
             lq = self.app.lq_path(d['setting'])
-            if relate(lq.val, d['value']):
+            val = lq.coerce_to_type(d['value'])
+            if relate(lq.val, val):
                 self.measure.interrupt()
 
         time.sleep(0.05)
