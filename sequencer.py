@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import QAbstractItemView, QSpinBox, QLineEdit, \
 import json
 import numpy as np
 from builtins import getattr
+from h5py.h5pl import replace
 
 
 class Sequencer(Measurement):
@@ -27,8 +28,43 @@ class Sequencer(Measurement):
         self.settings.New('cycles', int, initial=1,
                           description='number of times the sequence is executed')
         
-        self.iterators = {}
+        self.iter_values = {}
+        self.editors = {}
         self.letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+        
+    def add_editor(self, type_name, on_add_func, layout, description=None):
+        gb = QGroupBox(type_name.replace('_', '-'))
+        gb.setToolTip(description)
+        gb.setLayout(layout)
+        self.editor_layout.addWidget(gb)
+        add_btn = QPushButton('New')
+        add_btn.setToolTip('CTRL+N')
+        add_btn.setFixedWidth(30)
+        layout.addWidget(add_btn)
+        add_btn.clicked.connect(on_add_func)
+        
+        def on_replace_func():
+            item = self.listWidget.currentItem()
+            row = self.listWidget.currentRow()
+            self.on_remove_item(item=item)
+            self.listWidget.setCurrentRow(row-1)
+            on_add_func()
+                
+        replace_btn = QPushButton('Replace')
+        replace_btn.setFixedWidth(45)
+        replace_btn.setToolTip('CTRL+R')
+        layout.addWidget(replace_btn)
+        replace_btn.clicked.connect(on_replace_func)                
+                
+        self.editors.update({type_name:{'groubBox': gb,
+                                   'on_add_func': on_add_func,
+                                   'on_replace_func': on_replace_func,
+                                   'add_pushButton':add_btn,
+                                   'replace_pushButton':replace_btn,
+                                   'layout':layout }
+                                    })
+        
+        return gb
         
     def setup_figure(self):
         self.ui = load_qt_ui_file(sibling_path(__file__, 'sequencer.ui'))
@@ -42,7 +78,7 @@ class Sequencer(Measurement):
         self.listWidget.setDefaultDropAction(QtCore.Qt.MoveAction)
         self.listWidget.setDragDropMode(QAbstractItemView.DragDrop)
         self.ui.verticalLayout.addWidget(self.listWidget)
-        self.listWidget.itemDoubleClicked.connect(self.on_item_clicked)
+        self.listWidget.itemDoubleClicked.connect(self.on_itemDoubleClicked)
 
         # controls
         layout = QHBoxLayout()
@@ -60,18 +96,18 @@ class Sequencer(Measurement):
         btn.clicked.connect(self.on_run_item_and_proceed)
         layout.addWidget(btn)
         c = QCheckBox('show|hide editor')
-        editor_widget = QWidget()
-        editor_layout = QVBoxLayout(editor_widget)
+
+        self.editor_widget = editor_widget = QWidget()
+        self.editor_layout = editor_layout = QVBoxLayout(editor_widget)
         c.clicked[bool].connect(editor_widget.setVisible)
         layout.addWidget(c)
         c.setChecked(True)
         self.ui.verticalLayout.addWidget(editor_widget)
         
         # setting-update
-        setting_layout = QHBoxLayout()
-        gb = QGroupBox('update-setting and read_from_hardware')
-        gb.setLayout(setting_layout)
-        editor_layout.addWidget(gb)
+        gb = self.add_editor('update-setting', self.on_add_setting, QHBoxLayout(),
+                             description='update a setting with value, a setting, read_from_hardware or __<iteration letter>')
+        setting_layout = gb.layout()
         paths = self.app.lq_paths_list()
         self.setting_comboBox = QComboBox()
         self.setting_comboBox.setEditable(True)
@@ -94,15 +130,12 @@ class Sequencer(Measurement):
         self.setting_lineEdit.setCompleter(completer)
         self.setting_lineEdit.setToolTip("value used to update. Can be a value, a setting, 'read_from_hardware' or '__<iteration letter>'")
         setting_layout.addWidget(self.setting_lineEdit)
-        self.setting_pushButton = QPushButton('add update-setting')
-        setting_layout.addWidget(self.setting_pushButton)
-        self.setting_pushButton.clicked.connect(self.on_add_setting)
 
         # measurement
-        measure_layout = QHBoxLayout()
-        gb = QGroupBox('measurement')
-        gb.setLayout(measure_layout)
-        editor_layout.addWidget(gb)
+        gb = self.add_editor('measurement', self.on_add_measure, QHBoxLayout(),
+                             description=None)
+        measure_layout = gb.layout()
+        
         measurements = self.app.measurements.keys()
         self.measure_comboBox = QComboBox()
         self.measure_comboBox.setEditable(True)
@@ -118,15 +151,11 @@ class Sequencer(Measurement):
         self.measure_spinBox.setValue(1)
         self.measure_spinBox.setToolTip('number of repeats')
         measure_layout.addWidget(self.measure_spinBox)
-        self.measure_pushButton = QPushButton('add measurement')
-        measure_layout.addWidget(self.measure_pushButton)
-        self.measure_pushButton.clicked.connect(self.on_add_measure)
 
         # wait-until
-        wait_until_layout = QHBoxLayout()
-        gb = QGroupBox('wait-until')
-        gb.setLayout(wait_until_layout)
-        editor_layout.addWidget(gb)
+        gb = self.add_editor('wait-until', self.on_add_wait_until, QHBoxLayout(),
+                             description='wait until condition is met')
+        wait_until_layout = gb.layout()
         self.wait_until_comboBox = QComboBox()
         self.wait_until_comboBox.setEditable(True)
         self.wait_until_comboBox.addItems(paths)
@@ -144,29 +173,21 @@ class Sequencer(Measurement):
         self.wait_until_lineEdit = QLineEdit()
         self.wait_until_lineEdit.setToolTip('wait until setting reaches this value')
         wait_until_layout.addWidget(self.wait_until_lineEdit)
-        self.wait_until_pushButton = QPushButton('add wait-until')
-        wait_until_layout.addWidget(self.wait_until_pushButton)
-        self.wait_until_pushButton.clicked.connect(self.on_add_wait_until)
 
         # timeout
-        time_out_layout = QHBoxLayout()
-        gb = QGroupBox('timeout')
-        gb.setLayout(time_out_layout)
-        editor_layout.addWidget(gb)
+        gb = self.add_editor('timeout', self.on_add_time_out, QHBoxLayout(),
+                             description='wait until condition is met')
+        time_out_layout = gb.layout()        
         self.time_out_doubleSpinBox = QDoubleSpinBox()
         self.time_out_doubleSpinBox.setToolTip('time-out in sec')
         self.time_out_doubleSpinBox.setMaximum(1e6)
         self.time_out_doubleSpinBox.setDecimals(3)
         time_out_layout.addWidget(self.time_out_doubleSpinBox)
-        self.time_out_pushButton = QPushButton('add timeout')
-        time_out_layout.addWidget(self.time_out_pushButton)
-        self.time_out_pushButton.clicked.connect(self.on_add_time_out)
 
         # function execute              
-        function_execute_layout = QHBoxLayout()
-        gb = QGroupBox('function')
-        gb.setLayout(function_execute_layout)
-        editor_layout.addWidget(gb)
+        gb = self.add_editor('function', self.on_add_function_execute, QHBoxLayout(),
+                             description='eval a function')
+        function_execute_layout = gb.layout()      
         self.function_measurement_lineEdit = QLineEdit()
         completer = QCompleter(measurements)
         completer.setCompletionMode(QCompleter.PopupCompletion)
@@ -186,16 +207,11 @@ class Sequencer(Measurement):
         # self.function_execute_lineEdit.setCompleter(completer)
         self.function_execute_lineEdit.setToolTip('function to be called')
         function_execute_layout.addWidget(self.function_execute_lineEdit)
-        self.function_execute_pushButton = QPushButton('add function')
-        function_execute_layout.addWidget(self.function_execute_pushButton)
-        self.function_execute_pushButton.clicked.connect(self.on_add_function_execute)
 
         # iteration
-        iteration_layout = QHBoxLayout()
-        gb = QGroupBox('iteration')
-        gb.setLayout(iteration_layout)
-        gb.setToolTip("variable can be accessed with '__<iteration letter>'")
-        editor_layout.addWidget(gb)
+        gb = self.add_editor('iteration', self.on_add_iteration, QHBoxLayout(),
+                             description='a setting is iterated over a range of values')
+        iteration_layout = gb.layout()   
         self.iteration_comboBox = QComboBox()
         self.iteration_comboBox.setEditable(True)
         self.iteration_comboBox.addItems(paths)
@@ -224,15 +240,11 @@ class Sequencer(Measurement):
             spinBox.setMinimum(-1e6)
             spinBox.setMaximum(1e6)
             spinBox.setDecimals(6)
-        self.iteration_pushButton = QPushButton('add iteration')
-        iteration_layout.addWidget(self.iteration_pushButton)
-        self.iteration_pushButton.clicked.connect(self.on_add_iteration)
         
         # interrupt-if
-        gb = QGroupBox('interrupt-if')
-        gb.setToolTip(f'{self.name} interrupts if condition is met')
-        interrupt_if_layout = QHBoxLayout(gb)
-        editor_layout.addWidget(gb)
+        gb = self.add_editor('interrupt-if', self.on_add_interrupt_if, QHBoxLayout(),
+                             description=f'interrupt {self.name} if a condition is met')
+        interrupt_if_layout = gb.layout()   
         self.interrupt_if_comboBox = QComboBox()
         self.interrupt_if_comboBox.setEditable(True)
         self.interrupt_if_comboBox.addItems(paths)
@@ -249,18 +261,32 @@ class Sequencer(Measurement):
         interrupt_if_layout.addWidget(self.interrupt_if_operator_comboBox)
         self.interrupt_if_lineEdit = QLineEdit()
         interrupt_if_layout.addWidget(self.interrupt_if_lineEdit)
-        self.interrupt_if_pushButton = QPushButton('add interrupt-if')
-        interrupt_if_layout.addWidget(self.interrupt_if_pushButton)
-        self.interrupt_if_pushButton.clicked.connect(self.on_add_interrupt_if)
         
         # key events
         self.listWidget.keyReleaseEvent = self._keyReleaseEvent
+        
+        # 
+        editor_widget.keyPressEvent = self._editorKeyPressEvent
     
     def _keyReleaseEvent(self, event):
         if event.key() == QtCore.Qt.Key_Delete:
             self.on_remove_item()
         if event.key() == QtCore.Qt.Key_Space:
             self.on_run_item_and_proceed()
+            
+    def _editorKeyPressEvent(self, event):
+        # find editor with focused widget
+        fw = self.editor_widget.focusWidget()
+        for key, val in self.editors.items():
+            for item in val['groubBox'].children():
+                if fw == item:
+                    type_name = key
+        # add or replace corresponding item
+        if event.modifiers() & QtCore.Qt.ControlModifier:
+            if event.key() == QtCore.Qt.Key_R:
+                self.editors[type_name]['on_replace_func']()
+            if event.key() == QtCore.Qt.Key_N:
+                self.editors[type_name]['on_add_func']()
 
     def on_add_setting(self):
         path = self.setting_comboBox.currentText()
@@ -333,8 +359,10 @@ class Sequencer(Measurement):
                 counter += 1
         return counter
 
-    def on_remove_item(self):
-        item = self.listWidget.takeItem(self.listWidget.currentRow())
+    def on_remove_item(self, d=None, item=None):        
+        if item == None:
+            item = self.listWidget.item(self.listWidget.currentRow())            
+        self.listWidget.takeItem(self.listWidget.row(item))
         for s in ['start_iteration_item', 'end_iteration_item']:
             try:
                 item2 = self.listWidget.takeItem(self.listWidget.row(getattr(item, s)))
@@ -386,7 +414,7 @@ class Sequencer(Measurement):
             next_item = self.listWidget.item(row + 1)
         self.listWidget.setCurrentItem(next_item)
 
-    def on_item_clicked(self, item):
+    def on_itemDoubleClicked(self, item):
         d = item.d
         
         if d['type'] == 'update-setting':
@@ -467,7 +495,7 @@ class Sequencer(Measurement):
             # go through list            
             j = 0
             while j < N:
-                print('current j', j, N)
+                # print('current j', j, N)
                 self.current_item = item = self.listWidget.item(j)
     
                 resp = item.visit()
@@ -523,9 +551,11 @@ class ListItem(QListWidgetItem):
                 v = self.app.lq_path(v).val
             except:
                 pass
-            if '__' in v:        
-                letter = v[v.find('__') + 2]
-                v = self.measure.iterators[letter]
+            
+            #if isinstance(v, str):
+            #    if '__' in v:        
+            #        letter = v[v.find('__') + 2]
+            #        v = self.measure.iter_values[letter]
             self.app.lq_path(d['setting']).update_value(v)
             
         if d['type'] == 'read_from_hardware':
@@ -591,7 +621,7 @@ class StartIterationListWidgetItem(ListItem):
             self.end_iteration_item.break_next = True
         self.lq.update_value(self.values[self.idx])
         self.update_text()
-        self.measure.iterators.update({self.iter_id:self.values[self.idx]})
+        self.measure.iter_values.update({self.iter_id:self.values[self.idx]})
         self.val = self.values[self.idx]
         
     def reset(self):
