@@ -4,20 +4,18 @@ Created on Sep 17, 2021
 @author: Benedikt Ursprung
 '''
 from ScopeFoundry import Measurement
+from ScopeFoundry.helper_funcs import load_qt_ui_file, sibling_path
+
 import operator
+from builtins import getattr
 import time
 import os
-from ScopeFoundry.helper_funcs import load_qt_ui_file, sibling_path
-from PyQt5.Qt import QListWidget, QCompleter, QComboBox, \
-    QHBoxLayout, QPushButton, QGroupBox, QDoubleSpinBox, QVBoxLayout, QCheckBox, \
-    QWidget
-from qtpy import QtCore, QtWidgets
-from PyQt5.QtWidgets import QAbstractItemView, QSpinBox, QLineEdit, \
-    QListWidgetItem
 import json
 import numpy as np
-from builtins import getattr
-from h5py.h5pl import replace
+from qtpy.QtWidgets import QListWidget, QListWidgetItem, QCompleter, QComboBox, \
+    QHBoxLayout, QPushButton, QGroupBox, QDoubleSpinBox, QVBoxLayout, QCheckBox, \
+    QWidget, QSpinBox, QLineEdit, QFileDialog
+from qtpy.QtCore import Qt
 
 
 class Sequencer(Measurement):
@@ -47,11 +45,11 @@ class Sequencer(Measurement):
             item = self.listWidget.currentItem()
             row = self.listWidget.currentRow()
             self.on_remove_item(item=item)
-            self.listWidget.setCurrentRow(row-1)
+            self.listWidget.setCurrentRow(row - 1)
             on_add_func()
                 
         replace_btn = QPushButton('Replace')
-        replace_btn.setFixedWidth(45)
+        replace_btn.setFixedWidth(50)
         replace_btn.setToolTip('CTRL+R')
         layout.addWidget(replace_btn)
         replace_btn.clicked.connect(on_replace_func)                
@@ -75,8 +73,8 @@ class Sequencer(Measurement):
         self.ui.verticalLayout.addLayout(layout)
 
         self.listWidget = QListWidget()
-        self.listWidget.setDefaultDropAction(QtCore.Qt.MoveAction)
-        self.listWidget.setDragDropMode(QAbstractItemView.DragDrop)
+        self.listWidget.setDefaultDropAction(Qt.MoveAction)
+        self.listWidget.setDragDropMode(QListWidget.DragDrop)
         self.ui.verticalLayout.addWidget(self.listWidget)
         self.listWidget.itemDoubleClicked.connect(self.on_itemDoubleClicked)
 
@@ -97,14 +95,15 @@ class Sequencer(Measurement):
         layout.addWidget(btn)
         c = QCheckBox('show|hide editor')
 
-        self.editor_widget = editor_widget = QWidget()
-        self.editor_layout = editor_layout = QVBoxLayout(editor_widget)
-        c.clicked[bool].connect(editor_widget.setVisible)
+        self.editor_widget = QWidget()
+        self.editor_layout = QVBoxLayout(self.editor_widget)
+        c.clicked[bool].connect(self.editor_widget.setVisible)
         layout.addWidget(c)
         c.setChecked(True)
-        self.ui.verticalLayout.addWidget(editor_widget)
+        self.ui.verticalLayout.addWidget(self.editor_widget)
         
-        # setting-update
+        # Editors
+        # # setting-update
         gb = self.add_editor('update-setting', self.on_add_setting, QHBoxLayout(),
                              description='update a setting with value, a setting, read_from_hardware or __<iteration letter>')
         setting_layout = gb.layout()
@@ -116,8 +115,8 @@ class Sequencer(Measurement):
         self.completer = completer = QCompleter(paths)
         completer.setCompletionMode(QCompleter.PopupCompletion)
         completer.setModelSorting(QCompleter.UnsortedModel)
-        completer.setFilterMode(QtCore.Qt.MatchContains)
-        completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
+        completer.setFilterMode(Qt.MatchContains)
+        completer.setCaseSensitivity(Qt.CaseInsensitive)
         self.setting_comboBox.setCompleter(completer)
         setting_layout.addWidget(self.setting_comboBox)
         self.setting_lineEdit = QLineEdit()
@@ -125,13 +124,13 @@ class Sequencer(Measurement):
         completer = QCompleter(_paths)
         completer.setCompletionMode(QCompleter.PopupCompletion)
         completer.setModelSorting(QCompleter.UnsortedModel)
-        completer.setFilterMode(QtCore.Qt.MatchContains)
-        completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
+        completer.setFilterMode(Qt.MatchContains)
+        completer.setCaseSensitivity(Qt.CaseInsensitive)
         self.setting_lineEdit.setCompleter(completer)
         self.setting_lineEdit.setToolTip("value used to update. Can be a value, a setting, 'read_from_hardware' or '__<iteration letter>'")
         setting_layout.addWidget(self.setting_lineEdit)
 
-        # measurement
+        # # measurement
         gb = self.add_editor('measurement', self.on_add_measure, QHBoxLayout(),
                              description=None)
         measure_layout = gb.layout()
@@ -143,8 +142,8 @@ class Sequencer(Measurement):
         self.completer = completer = QCompleter(measurements)
         completer.setCompletionMode(QCompleter.PopupCompletion)
         completer.setModelSorting(QCompleter.UnsortedModel)
-        completer.setFilterMode(QtCore.Qt.MatchContains)
-        completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
+        completer.setFilterMode(Qt.MatchContains)
+        completer.setCaseSensitivity(Qt.CaseInsensitive)
         self.measure_comboBox.setCompleter(completer)
         measure_layout.addWidget(self.measure_comboBox)
         self.measure_spinBox = QSpinBox()
@@ -152,7 +151,7 @@ class Sequencer(Measurement):
         self.measure_spinBox.setToolTip('number of repeats')
         measure_layout.addWidget(self.measure_spinBox)
 
-        # wait-until
+        # # wait-until
         gb = self.add_editor('wait-until', self.on_add_wait_until, QHBoxLayout(),
                              description='wait until condition is met')
         wait_until_layout = gb.layout()
@@ -163,8 +162,8 @@ class Sequencer(Measurement):
         self.completer = completer = QCompleter(paths)
         completer.setCompletionMode(QCompleter.PopupCompletion)
         completer.setModelSorting(QCompleter.UnsortedModel)
-        completer.setFilterMode(QtCore.Qt.MatchContains)
-        completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
+        completer.setFilterMode(Qt.MatchContains)
+        completer.setCaseSensitivity(Qt.CaseInsensitive)
         self.wait_until_comboBox.setCompleter(completer)
         wait_until_layout.addWidget(self.wait_until_comboBox)
         self.wait_until_operator_comboBox = QComboBox()
@@ -174,7 +173,7 @@ class Sequencer(Measurement):
         self.wait_until_lineEdit.setToolTip('wait until setting reaches this value')
         wait_until_layout.addWidget(self.wait_until_lineEdit)
 
-        # timeout
+        # # timeout
         gb = self.add_editor('timeout', self.on_add_time_out, QHBoxLayout(),
                              description='wait until condition is met')
         time_out_layout = gb.layout()        
@@ -184,7 +183,7 @@ class Sequencer(Measurement):
         self.time_out_doubleSpinBox.setDecimals(3)
         time_out_layout.addWidget(self.time_out_doubleSpinBox)
 
-        # function execute              
+        # # function execute              
         gb = self.add_editor('function', self.on_add_function_execute, QHBoxLayout(),
                              description='eval a function')
         function_execute_layout = gb.layout()      
@@ -192,8 +191,8 @@ class Sequencer(Measurement):
         completer = QCompleter(measurements)
         completer.setCompletionMode(QCompleter.PopupCompletion)
         completer.setModelSorting(QCompleter.UnsortedModel)
-        completer.setFilterMode(QtCore.Qt.MatchContains)
-        completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
+        completer.setFilterMode(Qt.MatchContains)
+        completer.setCaseSensitivity(Qt.CaseInsensitive)
         self.function_measurement_lineEdit.setCompleter(completer)
         self.function_measurement_lineEdit.setToolTip('measurement name of object that contains the function')
         function_execute_layout.addWidget(self.function_measurement_lineEdit)
@@ -202,13 +201,13 @@ class Sequencer(Measurement):
         # completer = QCompleter(functions)
         # completer.setCompletionMode(QCompleter.PopupCompletion)
         # completer.setModelSorting(QCompleter.UnsortedModel)
-        # completer.setFilterMode(QtCore.Qt.MatchContains)
-        # completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
+        # completer.setFilterMode(Qt.MatchContains)
+        # completer.setCaseSensitivity(Qt.CaseInsensitive)
         # self.function_execute_lineEdit.setCompleter(completer)
         self.function_execute_lineEdit.setToolTip('function to be called')
         function_execute_layout.addWidget(self.function_execute_lineEdit)
 
-        # iteration
+        # # iteration
         gb = self.add_editor('iteration', self.on_add_iteration, QHBoxLayout(),
                              description='a setting is iterated over a range of values')
         iteration_layout = gb.layout()   
@@ -219,8 +218,8 @@ class Sequencer(Measurement):
         self.completer = completer = QCompleter(paths)
         completer.setCompletionMode(QCompleter.PopupCompletion)
         completer.setModelSorting(QCompleter.UnsortedModel)
-        completer.setFilterMode(QtCore.Qt.MatchContains)
-        completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
+        completer.setFilterMode(Qt.MatchContains)
+        completer.setCaseSensitivity(Qt.CaseInsensitive)
         self.iteration_comboBox.setCompleter(completer)
         iteration_layout.addWidget(self.iteration_comboBox)
         self.iteration_start_doubleSpinBox = QDoubleSpinBox()
@@ -241,7 +240,7 @@ class Sequencer(Measurement):
             spinBox.setMaximum(1e6)
             spinBox.setDecimals(6)
         
-        # interrupt-if
+        # # interrupt-if
         gb = self.add_editor('interrupt-if', self.on_add_interrupt_if, QHBoxLayout(),
                              description=f'interrupt {self.name} if a condition is met')
         interrupt_if_layout = gb.layout()   
@@ -252,8 +251,8 @@ class Sequencer(Measurement):
         self.completer = completer = QCompleter(paths)
         completer.setCompletionMode(QCompleter.PopupCompletion)
         completer.setModelSorting(QCompleter.UnsortedModel)
-        completer.setFilterMode(QtCore.Qt.MatchContains)
-        completer.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
+        completer.setFilterMode(Qt.MatchContains)
+        completer.setCaseSensitivity(Qt.CaseInsensitive)
         self.interrupt_if_comboBox.setCompleter(completer)
         interrupt_if_layout.addWidget(self.interrupt_if_comboBox)
         self.interrupt_if_operator_comboBox = QComboBox()
@@ -264,29 +263,33 @@ class Sequencer(Measurement):
         
         # key events
         self.listWidget.keyReleaseEvent = self._keyReleaseEvent
-        
-        # 
         editor_widget.keyPressEvent = self._editorKeyPressEvent
     
     def _keyReleaseEvent(self, event):
-        if event.key() == QtCore.Qt.Key_Delete:
+        if event.key() == Qt.Key_Delete:
             self.on_remove_item()
-        if event.key() == QtCore.Qt.Key_Space:
+        if event.key() == Qt.Key_Space:
             self.on_run_item_and_proceed()
+        if event.key() in (Qt.Key_Enter, Qt.Key_Return):
+            print(event.key())
+            item = self.listWidget.currentItem()
+            self.on_itemDoubleClicked(item)
             
     def _editorKeyPressEvent(self, event):
         # find editor with focused widget
-        fw = self.editor_widget.focusWidget()
-        for key, val in self.editors.items():
-            for item in val['groubBox'].children():
-                if fw == item:
-                    type_name = key
-        # add or replace corresponding item
-        if event.modifiers() & QtCore.Qt.ControlModifier:
-            if event.key() == QtCore.Qt.Key_R:
-                self.editors[type_name]['on_replace_func']()
-            if event.key() == QtCore.Qt.Key_N:
-                self.editors[type_name]['on_add_func']()
+        if event.modifiers() & Qt.ControlModifier and event.key() in (Qt.Key_R, Qt.Key_N):
+            fw = self.editor_widget.focusWidget()
+            for key, val in self.editors.items():
+                for item in val['groubBox'].children():
+                    if fw == item:
+                        type_name = key                
+                        if event.key() == Qt.Key_R:
+                            self.editors[type_name]['on_replace_func']()
+                        if event.key() == Qt.Key_N:
+                            self.editors[type_name]['on_add_func']()   
+        else:
+            if event.key() in (Qt.Key_F1,):
+                self.listWidget.setFocus()
 
     def on_add_setting(self):
         path = self.setting_comboBox.currentText()
@@ -294,14 +297,12 @@ class Sequencer(Measurement):
         if val == 'read_from_hardware':
             self.add_listItem({'type':'read_from_hardware', 'setting':path})
         else:
-            #val = self.app.lq_path(path).coerce_to_type(val)
             self.add_listItem({'type':'update-setting', 'setting':path, 'value':val})
         
     def on_add_wait_until(self):
         path = self.wait_until_comboBox.currentText()
         o = self.wait_until_operator_comboBox.currentText()
         val = self.wait_until_lineEdit.text()
-        #val = self.app.lq_path(path).coerce_to_type(val)
         self.add_listItem({'type':'wait-until', 'setting':path, 'operator':o, 'value':val})
 
     def on_add_time_out(self):
@@ -334,7 +335,6 @@ class Sequencer(Measurement):
         path = self.interrupt_if_comboBox.currentText()
         o = self.interrupt_if_operator_comboBox.currentText()
         val = self.interrupt_if_lineEdit.text()
-        #val = self.app.lq_path(path).coerce_to_type(val)
         self.add_listItem({'type':'interrupt-if', 'setting':path, 'operator':o, 'value':val})
                 
     def add_listItem(self, d, text=None, row=None):
@@ -372,7 +372,7 @@ class Sequencer(Measurement):
         del item
 
     def on_save(self):
-        fname, _ = QtWidgets.QFileDialog.getSaveFileName(self.ui, caption=u'Save Sequence', filter=u"Sequence (*.json)")
+        fname, _ = QFileDialog.getSaveFileName(self.ui, caption=u'Save Sequence', filter=u"Sequence (*.json)")
         if fname:
             self.save_to_file(fname)
         return fname
@@ -387,7 +387,7 @@ class Sequencer(Measurement):
             f.write(json.dumps(l, indent=1))
 
     def on_load(self):
-        fname, _ = QtWidgets.QFileDialog.getOpenFileName(None, filter=u"Sequence (*.json)")
+        fname, _ = QFileDialog.getOpenFileName(None, filter=u"Sequence (*.json)")
         if fname:
             self.load_file(fname)
         return fname
@@ -419,12 +419,12 @@ class Sequencer(Measurement):
         
         if d['type'] == 'update-setting':
             self.setting_comboBox.setCurrentText(d['setting'])
-            val = self.app.lq_path(d['setting']).coerce_to_str(d['value'])
-            self.setting_lineEdit.setText(val)
+            self.setting_lineEdit.setText(d['value'])
             self.setting_lineEdit.selectAll()
             self.setting_lineEdit.setFocus()
             
         if d['type'] == 'read_from_hardware':
+            print(d['setting'], type(d['setting']))
             self.setting_comboBox.setCurrentText(d['setting'])
             self.setting_lineEdit.setText('read_from_hardware')
             self.setting_comboBox.setFocus()
@@ -432,8 +432,7 @@ class Sequencer(Measurement):
         if d['type'] == 'wait-until':
             self.wait_until_comboBox.setCurrentText(d['setting'])
             self.wait_until_operator_comboBox.setCurrentText(d['operator'])
-            val = self.app.lq_path(d['setting']).coerce_to_str(d['value'])
-            self.wait_until_lineEdit.setText(val)
+            self.wait_until_lineEdit.setText(d['value'])
             self.wait_until_lineEdit.selectAll()
             self.wait_until_lineEdit.setFocus()
 
@@ -463,8 +462,7 @@ class Sequencer(Measurement):
         if d['type'] == 'interrupt-if':
             self.interrupt_if_comboBox.setCurrentText(d['setting'])
             self.interrupt_if_operator_comboBox.setCurrentText(d['operator'])
-            val = self.app.lq_path(d['setting']).coerce_to_str(d['value'])
-            self.interrupt_if_lineEdit.setText(val)
+            self.interrupt_if_lineEdit.setText(d['value'])
             self.interrupt_if_lineEdit.selectAll()
             self.interrupt_if_lineEdit.setFocus()
             
@@ -512,12 +510,13 @@ class Sequencer(Measurement):
         self.current_item = None
 
     def update_display(self):
+        from qtpy.QtCore import Qt
         for i in range(self.listWidget.count()):
             item = self.listWidget.item(i)
             if item == self.current_item:
-                item.setBackground(QtCore.Qt.green)
+                item.setBackground(Qt.green)
             else:
-                item.setBackground(QtCore.Qt.white)
+                item.setBackground(Qt.white)
 
     def shutdown(self):
         os.system("shutdown /s /f /t 1")
