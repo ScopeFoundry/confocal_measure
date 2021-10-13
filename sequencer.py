@@ -35,6 +35,7 @@ class Sequencer(Measurement):
         gb.setToolTip(description)
         gb.setLayout(layout)
         self.editor_layout.addWidget(gb)
+        
         add_btn = QPushButton('New')
         add_btn.setToolTip('CTRL+N')
         add_btn.setFixedWidth(30)
@@ -65,22 +66,25 @@ class Sequencer(Measurement):
         return gb
         
     def setup_figure(self):
-        self.ui = load_qt_ui_file(sibling_path(__file__, 'sequencer.ui'))
+        self.ui = QWidget()
+        self.layout = QVBoxLayout(self.ui)
 
+        # measurement controls and settings
         layout = QHBoxLayout()
         layout.addWidget(self.settings.cycles.new_default_widget())
         layout.addWidget(self.settings.activation.new_pushButton())
-        self.ui.verticalLayout.addLayout(layout)
+        self.layout.addLayout(layout)
 
+        # list widget
         self.listWidget = QListWidget()
         self.listWidget.setDefaultDropAction(Qt.MoveAction)
         self.listWidget.setDragDropMode(QListWidget.DragDrop)
-        self.ui.verticalLayout.addWidget(self.listWidget)
+        self.layout.addWidget(self.listWidget)
         self.listWidget.itemDoubleClicked.connect(self.on_itemDoubleClicked)
 
         # controls
         layout = QHBoxLayout()
-        self.ui.verticalLayout.addLayout(layout)
+        self.layout.addLayout(layout)
         self.remove_pushButton = QPushButton('remove selected item')
         self.remove_pushButton.clicked.connect(self.on_remove_item)
         layout.addWidget(self.remove_pushButton)
@@ -94,19 +98,20 @@ class Sequencer(Measurement):
         btn.clicked.connect(self.on_run_item_and_proceed)
         layout.addWidget(btn)
         c = QCheckBox('show|hide editor')
-
+        layout.addWidget(c)
+        
+        # Editors
         self.editor_widget = QWidget()
         self.editor_layout = QVBoxLayout(self.editor_widget)
         c.clicked[bool].connect(self.editor_widget.setVisible)
-        layout.addWidget(c)
         c.setChecked(True)
-        self.ui.verticalLayout.addWidget(self.editor_widget)
+        self.layout.addWidget(self.editor_widget)
         
-        # Editors
         # # setting-update
         gb = self.add_editor('update-setting', self.on_add_setting, QHBoxLayout(),
                              description='update a setting with value, a setting, read_from_hardware or __<iteration letter>')
         setting_layout = gb.layout()
+        gb.setTitle('update-setting & read_from_hardwater')
         paths = self.app.lq_paths_list()
         self.setting_comboBox = QComboBox()
         self.setting_comboBox.setEditable(True)
@@ -134,7 +139,6 @@ class Sequencer(Measurement):
         gb = self.add_editor('measurement', self.on_add_measure, QHBoxLayout(),
                              description=None)
         measure_layout = gb.layout()
-        
         measurements = self.app.measurements.keys()
         self.measure_comboBox = QComboBox()
         self.measure_comboBox.setEditable(True)
@@ -263,7 +267,7 @@ class Sequencer(Measurement):
         
         # key events
         self.listWidget.keyReleaseEvent = self._keyReleaseEvent
-        editor_widget.keyPressEvent = self._editorKeyPressEvent
+        self.editor_widget.keyPressEvent = self._editorKeyPressEvent
     
     def _keyReleaseEvent(self, event):
         if event.key() == Qt.Key_Delete:
@@ -700,7 +704,7 @@ class SweepSequencer(Sequencer):
         layout = QHBoxLayout()
         layout.addWidget(self.range.New_UI())
         layout.addWidget(self.settings.New_UI(['current_range_value', 'ignore_sweep']))
-        self.ui.verticalLayout.insertLayout(1, layout)
+        self.layout.insertLayout(1, layout)
         self.setting_lineEdit.setText("measurement/sweep_sequencer/current_range_value")
                 
     def run(self):
