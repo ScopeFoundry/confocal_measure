@@ -353,7 +353,6 @@ class Sequencer(Measurement):
         step = self.iteration_step_doubleSpinBox.value()
         values = list(np.arange(start, stop, step)) 
         d = {'type':'start-iteration', 'setting':path, 'values':values}
-        #q = {'type':'end-iteration', 'setting':path, 'values':values}
         if not ignore_add_listItem:
             self.add_listItem(d)
             self.add_listItem({'type':'end-iteration'})        
@@ -524,7 +523,13 @@ class Sequencer(Measurement):
             
             # go through list            
             j = 0
-            while j < N:
+            while j < self.listWidget.count():
+
+                while self.settings['paused']:
+                    if self.interrupt_measurement_called:
+                        break
+                    time.sleep(0.03)
+
                 # print('current j', j, N)
                 self.current_item = item = self.listWidget.item(j)
     
@@ -535,14 +540,9 @@ class Sequencer(Measurement):
                 else:
                     # go to next item
                     j += 1
+                    
                 if self.interrupt_measurement_called:
                     break
-                
-                while self.settings['paused']:
-                    if self.interrupt_measurement_called:
-                        break
-                    time.sleep(0.01)
-           
     
     def post_run(self):
         self.current_item = None
@@ -563,11 +563,21 @@ class Sequencer(Measurement):
         os.system("restart /r /f /t 1")
         
     def all_functions(self):
-        funcs = [attr for attr in dir(self.app) if callable(getattr(self.app, attr)) and attr.startswith('__') is False]
+        funcs = [a for a in dir(self.app) if callable(getattr(self.app, a)) and a.startswith('__') is False]
         for m in self.app.measurements.values():
-            funcs += [f'measurements.{m.name}.' + attr for attr in dir(m) if callable(getattr(m, attr)) and attr.startswith('__') is False]
+            for a in dir(m):
+                try:
+                    if callable(getattr(m, a)) and a.startswith('__') is False:
+                        funcs.append(f'measurements.{m.name}.' + a)
+                except:
+                    pass
         for m in self.app.hardware.values():
-            funcs += [f'hardware.{m.name}.' + attr for attr in dir(m) if callable(getattr(m, attr)) and attr.startswith('__') is False]
+            for a in dir(m):
+                try:
+                    if callable(getattr(m, a)) and a.startswith('__') is False:
+                        funcs.append(f'hardware.{m.name}.' + a)
+                except:
+                    pass
         return funcs
         
         
