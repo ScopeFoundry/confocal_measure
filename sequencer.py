@@ -14,8 +14,9 @@ import json
 import numpy as np
 from qtpy.QtWidgets import QListWidget, QListWidgetItem, QCompleter, QComboBox, \
     QHBoxLayout, QPushButton, QGroupBox, QDoubleSpinBox, QVBoxLayout, QCheckBox, \
-    QWidget, QSpinBox, QLineEdit, QFileDialog
+    QWidget, QSpinBox, QLineEdit, QFileDialog, QSpacerItem
 from qtpy.QtCore import Qt
+from PyQt5.Qt import QLabel
 
 
 class Sequencer(Measurement):
@@ -31,7 +32,7 @@ class Sequencer(Measurement):
         self.editors = {}
         self.letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
         
-    def add_editor(self, type_name, on_add_func, layout, description=None):
+    def add_editor(self, type_name, on_add_func, layout, description=""):
         gb = QGroupBox(type_name.replace('_', '-'))
         gb.setToolTip(description)
         gb.setLayout(layout)
@@ -72,7 +73,8 @@ class Sequencer(Measurement):
                                    'on_replace_func': on_replace_func,
                                    'add_pushButton':add_btn,
                                    'replace_pushButton':replace_btn,
-                                   'layout':layout }
+                                   'layout':layout,
+                                   'description':description}
                                     })
         
         return gb
@@ -273,6 +275,12 @@ class Sequencer(Measurement):
         self.interrupt_if_lineEdit = QLineEdit()
         interrupt_if_layout.addWidget(self.interrupt_if_lineEdit)
         
+        # # pause
+        gb = self.add_editor('pause', self.on_add_pause, QHBoxLayout(),
+                             description=f'{self.name} pauses - click resume')
+        self.pause_spacer = QLabel()
+        gb.layout().addWidget(self.pause_spacer)
+        
         # key events
         self.listWidget.keyReleaseEvent = self._keyReleaseEvent
         self.editor_widget.keyPressEvent = self._editorKeyPressEvent
@@ -368,6 +376,13 @@ class Sequencer(Measurement):
             self.add_listItem(d)
         return d 
     
+    def on_add_pause(self, ignore_add_listItem=False):
+        d = {'type':'pause', 'info': "click resume to continue"}
+        print('pause')
+        if not ignore_add_listItem:
+            self.add_listItem(d)
+        return d         
+    
     def add_listItem(self, d, text=None, row=None):
         if row == None:
             row = self.listWidget.currentIndex().row()
@@ -378,6 +393,7 @@ class Sequencer(Measurement):
             item = EndIterationListWidgetItem(self.app, self, d, text)
         else:
             item = ListItem(self.app, self, d, text)
+            #item.setToolTip(self.editors[d['type']]["description"])
         self.listWidget.insertItem(row + 1, item)
         self.listWidget.setCurrentRow(row + 1)
     
@@ -429,6 +445,7 @@ class Sequencer(Measurement):
             lines = json.loads(f.read())
         for d in lines:
             self.add_listItem(d)
+        self.link_iteration_items()
 
     def on_run_item(self):
         item = self.listWidget.currentItem()
@@ -495,7 +512,10 @@ class Sequencer(Measurement):
             self.interrupt_if_operator_comboBox.setCurrentText(d['operator'])
             self.interrupt_if_lineEdit.setText(d['value'])
             self.interrupt_if_lineEdit.selectAll()
-            self.interrupt_if_lineEdit.setFocus()
+            self.interrupt_if_lineEdit.setFocus()        
+            
+        if d['type'] == 'pause':
+            self.pause_spacer.setFocus()
             
     def link_iteration_items(self):        
         start_iter_items = []
@@ -657,6 +677,9 @@ class ListItem(QListWidgetItem):
             if relate(lq.val, val):
                 self.measure.interrupt()
 
+        if d['type'] == 'pause':
+            self.measure.settings['paused'] = True
+
         time.sleep(0.05)
     
     def reset(self):
@@ -677,7 +700,7 @@ class StartIterationListWidgetItem(ListItem):
         
     def update_appearance(self, text=None):
         text = ListItem.update_appearance(self, text=text)
-        self.setText(f'__{self.iter_id}__ ' + text)
+        self.setText(f'__{self.iter_id} ' + text)
                 
     def visit(self):
         self.idx += 1
@@ -715,7 +738,7 @@ class EndIterationListWidgetItem(ListItem):
         
     def update_appearance(self, text=None):
         text = ListItem.update_appearance(self, text=text)
-        self.setText(f'__{self.iter_id}__ ' + text)
+        self.setText(f'__{self.iter_id} ' + text)
         
     def visit(self):
         self.update_text()
