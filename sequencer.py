@@ -111,7 +111,7 @@ class Sequencer(Measurement):
         gb = self.add_editor('update-setting', self.on_add_setting, QHBoxLayout(),
                              description='update a setting with value, a setting, read_from_hardware or __<iteration letter>')
         setting_layout = gb.layout()
-        gb.setTitle('update-setting & read_from_hardwater')
+        gb.setTitle('update-setting && read_from_hardwater')
         paths = self.app.lq_paths_list()
         self.setting_comboBox = QComboBox()
         self.setting_comboBox.setEditable(True)
@@ -191,25 +191,18 @@ class Sequencer(Measurement):
         gb = self.add_editor('function', self.on_add_function_execute, QHBoxLayout(),
                              description='eval a function')
         function_execute_layout = gb.layout()      
-        self.function_measurement_lineEdit = QLineEdit()
-        completer = QCompleter(measurements)
+        self.function_lineEdit = QLineEdit()
+        completer = QCompleter(self.all_functions())
         completer.setCompletionMode(QCompleter.PopupCompletion)
         completer.setModelSorting(QCompleter.UnsortedModel)
         completer.setFilterMode(Qt.MatchContains)
         completer.setCaseSensitivity(Qt.CaseInsensitive)
-        self.function_measurement_lineEdit.setCompleter(completer)
-        self.function_measurement_lineEdit.setToolTip('measurement name of object that contains the function')
-        function_execute_layout.addWidget(self.function_measurement_lineEdit)
-        self.function_execute_lineEdit = QLineEdit()
-        # TODO list of functions 
-        # completer = QCompleter(functions)
-        # completer.setCompletionMode(QCompleter.PopupCompletion)
-        # completer.setModelSorting(QCompleter.UnsortedModel)
-        # completer.setFilterMode(Qt.MatchContains)
-        # completer.setCaseSensitivity(Qt.CaseInsensitive)
-        # self.function_execute_lineEdit.setCompleter(completer)
-        self.function_execute_lineEdit.setToolTip('function to be called')
-        function_execute_layout.addWidget(self.function_execute_lineEdit)
+        self.function_lineEdit.setCompleter(completer)
+        self.function_lineEdit.setToolTip('measurement name of object that contains the function')
+        self.function_args_lineEdit = QLineEdit()
+        self.function_args_lineEdit.setToolTip('pass arguments here')
+        function_execute_layout.addWidget(self.function_lineEdit)
+        function_execute_layout.addWidget(self.function_args_lineEdit)
 
         # # iteration
         gb = self.add_editor('iteration', self.on_add_iteration, QHBoxLayout(),
@@ -319,9 +312,9 @@ class Sequencer(Measurement):
         self.add_listItem({'type':'measurement', 'measurement':k, 'repetitions':reps})
 
     def on_add_function_execute(self):
-        f = self.function_execute_lineEdit.text()
-        m = self.function_measurement_lineEdit.text()
-        self.add_listItem({'type':'function', 'measurement':m, 'function':f})
+        f = self.function_lineEdit.text()
+        args = self.function_args_lineEdit.text()
+        self.add_listItem({'type':'function', 'function':f, 'args':args})
     
     def on_add_iteration(self):    
         path = self.iteration_comboBox.currentText() 
@@ -451,9 +444,9 @@ class Sequencer(Measurement):
             self.time_out_doubleSpinBox.setFocus()
 
         if d['type'] == 'function':
-            self.function_measurement_lineEdit.setText(d['measurement'])
-            self.function_execute_lineEdit.setText(d['setting'])
-            self.function_execute_lineEdit.selectAll()
+            self.function_lineEdit.setText(d['function'])
+            self.function_args_lineEdit.setText(d['args'])
+            self.function_args_lineEdit.selectAll()
             
         if 'iteration' in d['type']:
             self.iteration_start_doubleSpinBox.setValue(d['values'][0])
@@ -528,6 +521,15 @@ class Sequencer(Measurement):
     def restart(self):
         os.system("restart /r /f /t 1")
         
+    def all_functions(self):
+        funcs = [attr for attr in dir(self.app) if callable(getattr(self.app, attr)) and attr.startswith('__') is False]
+        print(funcs)
+        for m in self.app.measurements.values():
+            funcs += [f'measurements.{m.name}.' + attr for attr in dir(m) if callable(getattr(m, attr)) and attr.startswith('__') is False]
+        for m in self.app.hardware.values():
+            funcs += [f'hardware.{m.name}.' + attr for attr in dir(m) if callable(getattr(m, attr)) and attr.startswith('__') is False]
+        return funcs
+        
         
 class ListItem(QListWidgetItem):
 
@@ -590,8 +592,8 @@ class ListItem(QListWidgetItem):
                 time.sleep(0.05)
             
         if d['type'] == 'function':
-            measure = self.app.measurements[d['measurement']]
-            getattr(measure, d['function'])()  # maybe use EVAL!
+            s = 'self.app.' + d['function'] + '(' + d['args'] + ')'
+            print(eval(s))
 
         if d['type'] == 'interrupt-if':
             relate = {'=':operator.eq, '>':operator.gt, '<':operator.lt}[d['operator']]
