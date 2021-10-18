@@ -11,6 +11,7 @@ from builtins import getattr
 import time
 import os
 import json
+import glob
 import numpy as np
 from qtpy.QtWidgets import QListWidget, QListWidgetItem, QCompleter, QComboBox, \
     QHBoxLayout, QPushButton, QGroupBox, QDoubleSpinBox, QVBoxLayout, QCheckBox, \
@@ -92,6 +93,12 @@ class Sequencer(Measurement):
         layout.addWidget(btn)
         self.layout.addLayout(layout)
 
+        # select file combobox
+        self.load_file_comboBox = QComboBox()
+        self.update_load_file_comboBox()
+        self.load_file_comboBox.currentTextChanged.connect(self.on_load_file_comboBox_changed)
+        self.layout.addWidget(self.load_file_comboBox)
+
         # list widget
         self.listWidget = QListWidget()
         self.listWidget.setDefaultDropAction(Qt.MoveAction)
@@ -103,6 +110,7 @@ class Sequencer(Measurement):
         layout = QHBoxLayout()
         self.layout.addLayout(layout)
         self.remove_pushButton = QPushButton('remove selected item')
+        self.remove_pushButton.setToolTip('DEL')
         self.remove_pushButton.clicked.connect(self.on_remove_item)
         layout.addWidget(self.remove_pushButton)
         btn = QPushButton('save list ...')
@@ -112,21 +120,23 @@ class Sequencer(Measurement):
         btn.clicked.connect(self.on_load)
         layout.addWidget(btn)
         btn = QPushButton('run selected item')
+        btn.setToolTip('SPACEBAR')
         btn.clicked.connect(self.on_run_item_and_proceed)
         layout.addWidget(btn)
-        c = QCheckBox('show|hide editor')
-        layout.addWidget(c)
+        self.show_editor_checkBox = QCheckBox('show|hide editor')
+        layout.addWidget(self.show_editor_checkBox)
         
         # Editors
         self.editor_widget = QWidget()
         self.editor_layout = QVBoxLayout(self.editor_widget)
-        c.clicked[bool].connect(self.editor_widget.setVisible)
-        c.setChecked(True)
+        self.show_editor_checkBox.stateChanged.connect(self.editor_widget.setVisible)
+        self.show_editor_checkBox.setChecked(True)
         self.layout.addWidget(self.editor_widget)
         
         # # setting-update
         gb = self.add_editor('update-setting', self.on_add_setting, QHBoxLayout(),
-                             description='update a setting with value, a setting, read_from_hardware or __<iteration letter>')
+                             description='''update a setting with value, a setting, 
+                             read_from_hardware or __<iteration letter>''')
         setting_layout = gb.layout()
         gb.setTitle('update-setting && read_from_hardwater')
         paths = self.app.lq_paths_list()
@@ -149,7 +159,8 @@ class Sequencer(Measurement):
         completer.setFilterMode(Qt.MatchContains)
         completer.setCaseSensitivity(Qt.CaseInsensitive)
         self.setting_lineEdit.setCompleter(completer)
-        self.setting_lineEdit.setToolTip("value used to update. Can be a value, a setting, 'read_from_hardware' or '__<iteration letter>'")
+        self.setting_lineEdit.setToolTip('''value used to update. Can be a value, a setting, 
+                                            'read_from_hardware' or '__<iteration letter>' ''')
         setting_layout.addWidget(self.setting_lineEdit)
 
         # # measurement
@@ -199,6 +210,7 @@ class Sequencer(Measurement):
                              description='wait for a specified time')
         time_out_layout = gb.layout()
         self.time_out_doubleSpinBox = QDoubleSpinBox()
+        self.time_out_doubleSpinBox.setValue(0.1)
         self.time_out_doubleSpinBox.setToolTip('time-out in sec')
         self.time_out_doubleSpinBox.setMaximum(1e6)
         self.time_out_doubleSpinBox.setDecimals(3)
@@ -310,6 +322,20 @@ class Sequencer(Measurement):
         else:
             if event.key() in (Qt.Key_F1,):
                 self.listWidget.setFocus()
+                
+    def update_load_file_comboBox(self):
+        fnames = glob.glob(glob.os.getcwd() + '\..\..\**/*.json', recursive=True)
+        index0 = self.load_file_comboBox.currentIndex()
+        self.load_file_comboBox.clear()
+        self.seq_fnames = {}
+        for fname in fnames:
+            abbrev_fname = '\\'.join(fname.split('\\')[-2:])
+            self.seq_fnames.update({abbrev_fname:fname})
+        self.load_file_comboBox.addItems(list(self.seq_fnames.keys()))
+        self.load_file_comboBox.setCurrentIndex(index0)
+        
+    def on_load_file_comboBox_changed(self, fname):
+        self.load_file(self.seq_fnames[fname])
 
     def on_add_setting(self, ignore_add_listItem=False):
         path = self.setting_comboBox.currentText()
@@ -387,18 +413,18 @@ class Sequencer(Measurement):
         if row == None:
             row = self.listWidget.currentIndex().row()
         if d['type'] == 'start-iteration':
-            iter_id = self.letters[self.N_iterations]
+            iter_id = self.letters[self.iterations_count]
             item = StartIterationListWidgetItem(self.app, self, d, iter_id, text)
         elif d['type'] == 'end-iteration':
             item = EndIterationListWidgetItem(self.app, self, d, text)
         else:
             item = ListItem(self.app, self, d, text)
-            #item.setToolTip(self.editors[d['type']]["description"])
+            # item.setToolTip(self.editors[d['type']]["description"])
         self.listWidget.insertItem(row + 1, item)
         self.listWidget.setCurrentRow(row + 1)
     
     @property
-    def N_iterations(self):
+    def iterations_count(self):
         counter = 0
         for i in range(self.listWidget.count()):
             item = self.listWidget.item(i)            
@@ -422,6 +448,7 @@ class Sequencer(Measurement):
         fname, _ = QFileDialog.getSaveFileName(self.ui, caption=u'Save Sequence', filter=u"Sequence (*.json)")
         if fname:
             self.save_to_file(fname)
+        self.update_load_file_comboBox()
         return fname
 
     def save_to_file(self, fname):
@@ -463,6 +490,7 @@ class Sequencer(Measurement):
         self.listWidget.setCurrentItem(next_item)
 
     def on_itemDoubleClicked(self, item):
+        self.show_editor_checkBox.setChecked(True)
         d = item.d
         
         if d['type'] == 'update-setting':
