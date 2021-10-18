@@ -28,7 +28,7 @@ class RangedOptimization(Measurement):
             # specify  with lq_path
             ("hydraharp CountRate0", "hardware/hydraharp/CountRate0"),
             ("hydraharp CountRate1", "hardware/hydraharp/CountRate1"),
-            ("picoharp CountRate", "hardware/picoharp/count_rate"),
+            ("picoharp CountRate0", "hardware/hydraharp/count_rate"),
             ("spotoptimizer 1/FWHM", "measure/toupcam_spot_optimizer/inv_FWHM"),
             ("spotoptimizer max value", "measure/toupcam_spot_optimizer/max_val"),
             ("spotoptimizer focus measure", "measure/toupcam_spot_optimizer/focus_measure"),
@@ -97,10 +97,9 @@ class RangedOptimization(Measurement):
     def setup_figure(self):
         self.ui = QtWidgets.QWidget()
         self.layout = QtWidgets.QVBoxLayout()
-        self.layout.setContentsMargins(0, 0, 0, 0)
         self.ui.setLayout(self.layout)
 
-        # # Add settings
+        ## Add settings
         S = self.settings
         settings_layout = QtWidgets.QHBoxLayout()
         self.layout.addLayout(settings_layout)
@@ -109,13 +108,12 @@ class RangedOptimization(Measurement):
         operationsLayout = QtWidgets.QVBoxLayout()
         operations_widget.setLayout(operationsLayout)        
         settings_layout.addWidget(operations_widget)
-        # start_pushButton = QtWidgets.QPushButton('Start')
-        # start_pushButton.clicked.connect(self.start)
-        # operationsLayout.addWidget(start_pushButton)
-        # interrupt_pushButton = QtWidgets.QPushButton('Interrupt')
-        # interrupt_pushButton.clicked.connect(self.interrupt)
-        # operationsLayout.addWidget(interrupt_pushButton)
-        operationsLayout.addWidget(S.activation.new_pushButton())    
+        start_pushButton = QtWidgets.QPushButton('Start')
+        start_pushButton.clicked.connect(self.start)
+        operationsLayout.addWidget(start_pushButton)
+        interrupt_pushButton = QtWidgets.QPushButton('Interrupt')
+        interrupt_pushButton.clicked.connect(self.interrupt)
+        operationsLayout.addWidget(interrupt_pushButton)        
         take_pushButton = QtWidgets.QPushButton('Interrupt and Take')
         take_pushButton.clicked.connect(self.take_current_optimal)
         operationsLayout.addWidget(take_pushButton)
@@ -141,7 +139,7 @@ class RangedOptimization(Measurement):
         w3.layout().addWidget(go_to_post_process_value_pushButton)
 
         # # Add plot and plot items
-        self.graph_layout = pg.GraphicsLayoutWidget(border=(0, 0, 0))
+        self.graph_layout = pg.GraphicsLayoutWidget(border=(100, 100, 100))
         self.layout.addWidget(self.graph_layout)
 
         self.plot = self.graph_layout.addPlot()
@@ -217,13 +215,13 @@ class RangedOptimization(Measurement):
         return x / self.settings["N_samples"]
 
     def run(self):
-        S = self.settings        
         
         self.plot_line_post_process.setVisible(False)
         self.line_z0_post_process.setVisible(False)
 
         self.take_current = False
 
+        S = self.settings
         z = self.app.hardware[S["z_hw"]].settings.get_lq(S["z"])
         z_target = self.app.hardware[S["z_hw"]].settings.get_lq(S["z_target"])        
         self.optimization_lq = self.app.lq_path(S["optimization_quantity"])
@@ -311,32 +309,6 @@ class RangedOptimization(Measurement):
 
             # TODO, make a plot of the history
             
-    def pre_run(self):
-        S = self.settings
-        self.hw0 = None
-        self.S0 = None
-        if S['optimization_quantity'] == 'measure/andor_ccd_readout/count_rate':
-            self.hw0 = self.app.measurements.andor_ccd_readout
-            self.S0 = self.hw0.settings.as_value_dict()
-            self.hw0.settings['explore_mode_exposure_time'] = S['sampling_period']
-            self.hw0.settings['explore_mode'] = True
-        elif S['optimization_quantity'] == 'hardware/apd_counter/count_rate':
-            self.hw0 = self.app.hardware.apd_counter
-            self.S0 = self.hw0.settings.as_value_dict()
-            self.hw0.settings['int_time'] = S['sampling_period']
-            
-            
-        #self.app.hardware.flip_mirror.settings['mirror_position'] = True
-            
-    def post_run(self):
-        if self.S0 and self.hw0:
-            for k, v in self.S0.items():
-                self.hw0.settings[k] = v
-
-        
-        #self.app.hardware.flip_mirror.settings['mirror_position'] = False
-
-            
     def save_h5_file(self):        
         if self.settings['save_h5']:            
             self.t0 = time.time()
@@ -383,7 +355,6 @@ class RangedOptimization(Measurement):
         self.interrupt_measurement_called = True
 
     def post_process(self):
-        '''apply an algorithm to find a derived optimized quantity'''
         S = self.settings
         if S['use_fine_optimization']:
             z, f = self.z_fine, self.f_fine
@@ -391,8 +362,8 @@ class RangedOptimization(Measurement):
             z, f = self.z_coarse, self.f_coarse
         
         self.z_post_process = z
-        self.f_post_process = f  # typically to be overwritten
-        self.z0_post_process = z.mean()  # overwrite this!
+        self.f_post_process = f # typically to be overwritten
+        self.z0_post_process = z.mean() # overwrite this!
                 
         if S['post_process_option'] == 'gauss':
             a, mean, sigma = fit_gauss(z, f - f.min())
