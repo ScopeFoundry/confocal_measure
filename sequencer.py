@@ -201,7 +201,8 @@ class Sequencer(Measurement):
         self.wait_until_operator_comboBox.addItems(['=', '<', '>'])
         wait_until_layout.addWidget(self.wait_until_operator_comboBox)
         self.wait_until_lineEdit = QLineEdit()
-        self.wait_until_lineEdit.setToolTip('wait until setting reaches this value')
+        if_RHS_toolTip = 'can be a simple expression like 10*app/sample*__A'
+        self.wait_until_lineEdit.setToolTip(if_RHS_toolTip)
         wait_until_layout.addWidget(self.wait_until_lineEdit)
 
         # # timeout
@@ -282,8 +283,9 @@ class Sequencer(Measurement):
         interrupt_if_layout.addWidget(self.interrupt_if_comboBox)
         self.interrupt_if_operator_comboBox = QComboBox()
         self.interrupt_if_operator_comboBox.addItems(['=', '<', '>'])
-        interrupt_if_layout.addWidget(self.interrupt_if_operator_comboBox)
+        interrupt_if_layout.addWidget(self.interrupt_if_operator_comboBox)        
         self.interrupt_if_lineEdit = QLineEdit()
+        self.interrupt_if_lineEdit.setToolTip(if_RHS_toolTip)
         interrupt_if_layout.addWidget(self.interrupt_if_lineEdit)
         
         # # pause
@@ -306,6 +308,7 @@ class Sequencer(Measurement):
         self.pause_if_operator_comboBox.addItems(['=', '<', '>'])
         pause_if.addWidget(self.pause_if_operator_comboBox)
         self.pause_if_lineEdit = QLineEdit()
+        self.pause_if_lineEdit.setToolTip(if_RHS_toolTip)
         pause_if.addWidget(self.pause_if_lineEdit)
         
         # key events
@@ -672,6 +675,7 @@ class Sequencer(Measurement):
             item = self.listWidget.item(i)
             if item == self.current_item:
                 item.setBackground(Qt.green)
+                item._update_appearance()
             else:
                 item.setBackground(Qt.white)
 
@@ -736,20 +740,12 @@ class ListItem(QListWidgetItem):
         text = " - ".join([x for x in [self.text_prefix, self.text_middle, self.text_suffix] if x])
         self.setText(text)
         return text
-        
-    #def _parce_string_expression(self, expression, target_dtype=None):
-    #    for path in self.measure.lq_paths:
-    #        if path in expression:
-    #            expression = expression.replace(path, str(self.app.lq_path(path).val))
-    #    if target_dtype == str:
-    #        return expression
-    #    else:
-    #        return eval(expression, self.measure.variables)
                 
     def eval_string(self, expression):
         for path in self.measure.lq_paths:
             if path in expression:
-                expression = expression.replace(path, str(self.app.lq_path(path).val))  
+                print(path, self.app.lq_path(path).val_str)
+                expression = expression.replace(path, self.app.lq_path(path).val_str)
         for key, val in self.measure.variables.items():
             expression = expression.replace(key, str(val))
         try:
@@ -775,7 +771,7 @@ class ListItem(QListWidgetItem):
                     self.update_text_suffix(f'({i+1} of {d["repetitions"]})')
                     self.measure.start_nested_measure_and_wait(m, nested_interrupt=False)
                 except:
-                    print(self.measure, 'delegated', m.name, 'failed')
+                    print(self.measure, 'delegated measurement', m.name, 'failed')
                 time.sleep(0.5)
 
         if d['type'] == 'wait-until':
@@ -795,7 +791,11 @@ class ListItem(QListWidgetItem):
                 if self.measure.interrupt_measurement_called or dt > d['time']:
                     break
                 time.sleep(0.1)
-            
+                pct = 100 * dt / d['time']
+                self.update_text_suffix(f'{int(pct)} %')
+            self.update_text_suffix(f'100 %')
+                
+                
         if d['type'] == 'function':
             s = 'self.app.' + d['function'] + '(' + d['args'] + ')'
             print(s)
@@ -898,6 +898,7 @@ class EndIterationListWidgetItem(ListItem):
         self.start_iteration_item = start_iteration_item 
         self.iter_id = start_iteration_item.iter_id
         self.update_text_prefix(f'__{self.iter_id}')
+
     
 class SweepSequencer(Sequencer):
     
@@ -931,3 +932,4 @@ class SweepSequencer(Sequencer):
                 # print(self.name, 'current_range_value', x)
                 self.set_progress(100.0 * i / len(self.range.sweep_array))
                 Sequencer.run(self)
+                
