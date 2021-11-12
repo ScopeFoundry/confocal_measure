@@ -78,7 +78,11 @@ class CalibrationSweep(Measurement):
 
             if 'acton' in  self.camera_readout_measure_name:
                 self.spec_readout.settings['read_single'] = True
-            self.start_nested_measure_and_wait(self.spec_readout, polling_time=0.1, start_time=0.1)
+                
+                
+            self.start_nested_measure_and_wait(self.spec_readout, 
+                                            #start_time=0.1
+                                            )
             
             time.sleep(0.1)
             
