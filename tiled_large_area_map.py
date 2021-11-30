@@ -5,12 +5,14 @@ import time
 from qtpy import QtCore, QtGui
 from qtpy.QtCore import Qt
 from ScopeFoundry.helper_funcs import load_qt_ui_file, sibling_path
-
+import imageio
+import datetime
+import os
 
 class _TiledLargeAreaMapMeasure(Measurement):
     '''
     Not be used directly, see bellow
-     - ASIMCLToupcamTiledLargeAreaMapMeasure for an example with two stage (a coarse and a fine stage)
+     - ASIMCLToupcamTiledLargeAreaMapMeasure for an example with 2 stages
      - AttocubeToupcamTiledLargeAreaMapMeasure for an example with a single stage
     '''
 
@@ -51,9 +53,9 @@ class _TiledLargeAreaMapMeasure(Measurement):
         self.settings.New("flip_x", dtype=bool, initial=False)
         self.settings.New("flip_y", dtype=bool, initial=False)
 
-        self.settings.New('survey_scan_activated', bool, initial=False)
-        self.settings.New('survey_scan_Nh', initial=2, dtype=int)
-        self.settings.New('survey_scan_Nv', initial=3, dtype=int)
+        self.settings.New('Nh', initial=10, dtype=int)
+        self.settings.New('Nv', initial=10, dtype=int)
+        self.add_operation('explore', self.explore)
 
         self.snaps = []
 
@@ -135,12 +137,12 @@ class _TiledLargeAreaMapMeasure(Measurement):
         "Override! set fx_max, fy_max in um if applicable"
         self.fx_max = None
         self.fy_max = None
-
+        
     def set_cam_hw(self):
         '''Override'''
         self.cam_hw = self.app.hardware['toupcam']
         # self.cam_hw = self.app.hardware['flircam']
-
+        
     def get_rgb_image(self):
         '''Override if not toupcam used'''
         cam = self.app.hardware['toupcam'].cam
@@ -201,7 +203,7 @@ class _TiledLargeAreaMapMeasure(Measurement):
 
     def run(self):
         self.cam_hw.settings['connected'] = True
-
+        
         self.im = self.get_flipped_image()
         self.im_aspect = self.im.shape[1] / self.im.shape[0]
 
@@ -220,37 +222,25 @@ class _TiledLargeAreaMapMeasure(Measurement):
                 self.im = self.get_flipped_image()
                 self.im_aspect = self.im.shape[1] / self.im.shape[0]
                 time.sleep(0.1)
-
-                if self.settings['survey_scan_activated']:
-                    self._survey_scan()
-                    self.settings['survey_scan_activated'] = False
-
         finally:
             self.h5_file.close()
             print(self.name, 'h5 successfully saved')
 
-    def _survey_scan(self,):
+    def explore(self,):
         S = self.settings
 
-        Nh, Nv = int(S['survey_scan_Nh']), int(S['survey_scan_Nv'])
+        Nh, Nv = int(S['Nh']), int(S['Nv'])
 
-        x0, y0, _ = self.get_current_stage_position()
+        x0, y0, z0 = self.get_current_stage_position()
 
-        dh = S["img_scale"] * (100 - S['edge_fade']) / 100
-        dv = dh * self.im_aspect
-
+        dh = S["img_scale"] * 0.9
+        dv = dh * 756.0 / 1024
         for i in range(Nh):
-            x, y = x0 + (i - Nh / 2) * dh , y0
-            self.set_coarse_stage_position(x, y)
-            time.sleep(1.5)
             for j in range(Nv):
-                if self.interrupt_measurement_called or self.settings['survey_scan_activated'] == False:
-                    self.settings['survey_scan_activated'] = False
-                    self.interrupt_measurement_called = False
-                    break
-                x, y = x0 + (i - Nh / 2) * dh , y0 + (j - Nv / 2) * dv
+                x, y = x0 + (i - Nh // 2) * dh , y0 + (j - Nv // 2) * dv
                 self.set_coarse_stage_position(x, y)
-                time.sleep(0.5)
+                print('moving to ', i, j, x, y)
+                time.sleep(1)
                 self.snap()
 
     def snap(self):
@@ -258,13 +248,17 @@ class _TiledLargeAreaMapMeasure(Measurement):
         snap = dict()
 
         snap['img'] = self.im.copy()
+        
+        # TEMPORARY
+        snap['img'][512,384,:] = [255,0,0]
+        
         snap['img_item'] = pg.ImageItem(edge_fade_img(snap['img'], tukey_alpha=0.01 * self.settings['edge_fade']))
         # snap['img_item_bg'] = pg.ImageItem(self.im)
         snap['img_rect'] = self.get_current_rect()
         snap['img_item'].setRect(snap['img_rect'])
         # snap['img_item_bg'].setRect(snap['img_rect'])
 
-        cx, cy, cz = self.get_current_coarse_stage_position()
+        cx, cy, cy = self.get_current_coarse_stage_position()
         snap['coarse_pos'] = (cx, cy,)
 
         fx, fy, fz = self.get_current_fine_stage_position()
@@ -288,8 +282,20 @@ class _TiledLargeAreaMapMeasure(Measurement):
         self.snaps_f_pos_h5[:, -1] = snap['fine_pos']
         self.snaps_pos_h5.resize((2, len(self.snaps)))
         self.snaps_pos_h5[:, -1] = snap['pos']
+        
+        self.h5_file.flush()
 
         # TODO update LQ's in H5
+
+        # Write snap to image
+        
+        # f = self.app.settings['data_fname_format'].format(
+        #     app=self.app,
+        #     measurement=self,
+        #     timestamp=datetime.datetime.fromtimestamp(time.time()),
+        #     ext='{}_{}_{}.png'.format(x, y, z))
+        # fname = os.path.join(self.app.settings['save_dir'], f) 
+        # imageio.imwrite(fname, self.im)
 
         self.new_snap_signal.emit()
 
@@ -327,7 +333,7 @@ class _TiledLargeAreaMapMeasure(Measurement):
             return
 
         pt = viewbox.mapSceneToView(pos)
-        #print("on_scene_clicked", pt.x(), pt.y())
+        print("on_scene_clicked", pt.x(), pt.y())
 
         x = pt.x()
         y = pt.y()
@@ -339,12 +345,12 @@ class _TiledLargeAreaMapMeasure(Measurement):
 
         # Move coarse stage
         if  event.modifiers() == QtCore.Qt.ShiftModifier and event.double():
-            # print('Shift+Click', 'double click')
+            print('Shift+Click', 'double click')
             self.move_coarse_stage_delta(dx, dy, 0)
 
         # Move fine stage
         if  event.modifiers() == QtCore.Qt.ControlModifier and event.double():
-            # print('Ctrl+Click', 'double click')
+            print('Ctrl+Click', 'double click')
             self.move_fine_stage_delta(dx, dy, 0)
             if self.get_current_fine_stage_position() == (0, 0, 0):
                 print('Warning: get_current_fine_stage_position not defined')
@@ -439,12 +445,12 @@ class _Flircam:
         if not self.cam_hw.img_buffer:
             return False
         else:
-            img = self.cam_hw.img_buffer.pop(0).copy()
-            return img
+            return self.cam_hw.img_buffer.pop(0).copy()
+
 
 
 class _ASIStage:
-
+    
     def get_current_coarse_stage_position(self):
         stageS = self.app.hardware["asi_stage"].settings
         return stageS["x_position"] * 1e3, stageS["y_position"] * 1e3, stageS["z_position"] * 1e3
@@ -460,7 +466,6 @@ class _ASIStage:
         stageS = self.app.hardware["asi_stage"].settings
         self.cstage_x_position = stageS.x_position
         self.cstage_y_position = stageS.y_position
-
 
 class _MCLASIStage:
 
@@ -534,8 +539,7 @@ class ASIMCLToupcamTiledLargeAreaMapMeasure(_MCLASIStage,
                                             _TiledLargeAreaMapMeasure):
     pass
 
-
-# Only ASI Stage, (tested on survey microscope).
+# Only ASI Stage
 class ASIFlircamTiledLargeAreaMapMeasure(_ASIStage,
                                          _Flircam,
                                          _TiledLargeAreaMapMeasure):

@@ -17,7 +17,6 @@ from qtpy.QtWidgets import QListWidget, QListWidgetItem, QCompleter, QComboBox, 
     QHBoxLayout, QPushButton, QGroupBox, QDoubleSpinBox, QVBoxLayout, QCheckBox, \
     QWidget, QSpinBox, QLineEdit, QFileDialog
 from qtpy.QtCore import Qt
-from PyQt5.Qt import QLabel
 
 
 class Sequencer(Measurement):
@@ -202,7 +201,8 @@ class Sequencer(Measurement):
         self.wait_until_operator_comboBox.addItems(['=', '<', '>'])
         wait_until_layout.addWidget(self.wait_until_operator_comboBox)
         self.wait_until_lineEdit = QLineEdit()
-        self.wait_until_lineEdit.setToolTip('wait until setting reaches this value')
+        if_RHS_toolTip = 'can be a simple expression like 10*app/sample*__A'
+        self.wait_until_lineEdit.setToolTip(if_RHS_toolTip)
         wait_until_layout.addWidget(self.wait_until_lineEdit)
 
         # # timeout
@@ -283,15 +283,33 @@ class Sequencer(Measurement):
         interrupt_if_layout.addWidget(self.interrupt_if_comboBox)
         self.interrupt_if_operator_comboBox = QComboBox()
         self.interrupt_if_operator_comboBox.addItems(['=', '<', '>'])
-        interrupt_if_layout.addWidget(self.interrupt_if_operator_comboBox)
+        interrupt_if_layout.addWidget(self.interrupt_if_operator_comboBox)        
         self.interrupt_if_lineEdit = QLineEdit()
+        self.interrupt_if_lineEdit.setToolTip(if_RHS_toolTip)
         interrupt_if_layout.addWidget(self.interrupt_if_lineEdit)
         
         # # pause
-        gb = self.add_editor('pause', self.on_add_pause, QHBoxLayout(),
-                             description=f'{self.name} pauses - click resume to continue')
-        self.pause_spacer = QLabel()
-        gb.layout().addWidget(self.pause_spacer)
+        gb = self.add_editor('pause-if', self.on_add_pause_if, QHBoxLayout(),
+                             description=f'{self.name} pauses if condition is met')
+        pause_if = gb.layout()   
+        self.pause_if_comboBox = QComboBox()
+        self.pause_if_comboBox.setEditable(True)
+        self.always_pause_flags = ['ALWAYS']
+        self.pause_if_comboBox.addItems(self.always_pause_flags + paths)
+        self.pause_if_comboBox.setToolTip('setting')
+        self.completer = completer = QCompleter(self.always_pause_flags + paths)
+        completer.setCompletionMode(QCompleter.PopupCompletion)
+        completer.setModelSorting(QCompleter.UnsortedModel)
+        completer.setFilterMode(Qt.MatchContains)
+        completer.setCaseSensitivity(Qt.CaseInsensitive)
+        self.pause_if_comboBox.setCompleter(completer)
+        pause_if.addWidget(self.pause_if_comboBox)
+        self.pause_if_operator_comboBox = QComboBox()
+        self.pause_if_operator_comboBox.addItems(['=', '<', '>'])
+        pause_if.addWidget(self.pause_if_operator_comboBox)
+        self.pause_if_lineEdit = QLineEdit()
+        self.pause_if_lineEdit.setToolTip(if_RHS_toolTip)
+        pause_if.addWidget(self.pause_if_lineEdit)
         
         # key events
         self.listWidget.keyReleaseEvent = self._keyReleaseEvent
@@ -403,9 +421,14 @@ class Sequencer(Measurement):
             self.add_listItem(d)
         return d 
     
-    def on_add_pause(self, ignore_add_listItem=False):
-        d = {'type':'pause', 'info': "click resume to continue"}
-        print('pause')
+    def on_add_pause_if(self, ignore_add_listItem=False):
+        path = self.pause_if_comboBox.currentText()
+        o = self.pause_if_operator_comboBox.currentText()
+        val = self.pause_if_lineEdit.text()
+        if path in self.always_pause_flags:
+            d = {'type':'pause-if', 'setting':path}
+        else:
+            d = {'type':'pause-if', 'setting':path, 'operator':o, 'value':val}
         if not ignore_add_listItem:
             self.add_listItem(d)
         return d         
@@ -541,7 +564,14 @@ class Sequencer(Measurement):
             self.interrupt_if_operator_comboBox.setCurrentText(d['operator'])
             self.interrupt_if_lineEdit.setText(d['value'])
             self.interrupt_if_lineEdit.selectAll()
-            self.interrupt_if_lineEdit.setFocus()        
+            self.interrupt_if_lineEdit.setFocus()    
+            
+        if d['type'] == 'pause-if':
+            self.pause_if_comboBox.setCurrentText(d['setting'])
+            self.pause_if_operator_comboBox.setCurrentText(d['operator'])
+            self.pause_if_lineEdit.setText(d['value'])
+            self.pause_if_lineEdit.selectAll()
+            self.pause_if_lineEdit.setFocus()        
             
         if d['type'] == 'pause':
             self.pause_spacer.setFocus()
@@ -645,6 +675,7 @@ class Sequencer(Measurement):
             item = self.listWidget.item(i)
             if item == self.current_item:
                 item.setBackground(Qt.green)
+                item._update_appearance()
             else:
                 item.setBackground(Qt.white)
 
@@ -676,9 +707,9 @@ class Sequencer(Measurement):
         
 class ListItem(QListWidgetItem):
 
-    # Future Plans: make a ListItem for each type
     def __init__(self, measure, d={'type':'undefined'}, text=None):    
         self.text_prefix = None
+        self.text_middle = text
         self.text_suffix = None
         QListWidgetItem.__init__(self)
         self.app = measure.app
@@ -688,36 +719,46 @@ class ListItem(QListWidgetItem):
         
     def update_d(self, d):
         self.d.update(d)
-        self.update_appearance()
+        self.update_text_middle(None)
         
     def update_text_prefix(self, text_prefix):
         self.text_prefix = text_prefix
-    
-    def update_text_suffix(self, text_suffix):
-        self.text_suffix = text_suffix
+        self._update_appearance()
         
-    def update_appearance(self, text=None):
+    def update_text_middle(self, text=None):
         if text == None:
             x = [f'{val}' for key, val in self.d.items() if key != 'type']
             text = f"{self.d['type']}: {' '.join(x)}" 
-        text = " - ".join([x for x in [self.text_prefix, text, self.text_suffix] if x])
+        self.text_middle = text
+        self._update_appearance()
+    
+    def update_text_suffix(self, text_suffix):
+        self.text_suffix = text_suffix
+        self._update_appearance()
+        
+    def _update_appearance(self):
+        text = " - ".join([x for x in [self.text_prefix, self.text_middle, self.text_suffix] if x])
         self.setText(text)
         return text
-        
-    def _parce_string_expression(self, expression, target_dtype=None):
+                
+    def eval_string(self, expression):
         for path in self.measure.lq_paths:
             if path in expression:
-                expression = expression.replace(path, str(self.app.lq_path(path).val))
-        if target_dtype == str:
+                print(path, self.app.lq_path(path).val_str)
+                expression = expression.replace(path, self.app.lq_path(path).val_str)
+        for key, val in self.measure.variables.items():
+            expression = expression.replace(key, str(val))
+        try:
+            return eval(expression)
+        except:
+            print('WARNING', self.measure.name, 'Failed to eval', expression)
             return expression
-        else:
-            return eval(expression, self.measure.variables)
-        
+            
     def visit(self):
         d = self.d
         if d['type'] == 'update-setting':
             lq = self.app.lq_path(d['setting'])
-            v = self._parce_string_expression(d['value'], lq.dtype)
+            v = self.eval_string(d['value'])
             self.app.lq_path(d['setting']).update_value(v)
             
         if d['type'] == 'read_from_hardware':
@@ -728,16 +769,15 @@ class ListItem(QListWidgetItem):
             for i in range(d['repetitions']):
                 try:
                     self.update_text_suffix(f'({i+1} of {d["repetitions"]})')
-                    self.update_appearance()
                     self.measure.start_nested_measure_and_wait(m, nested_interrupt=False)
                 except:
-                    print(self.measure, 'delegated', m.name, 'failed')
+                    print(self.measure, 'delegated measurement', m.name, 'failed')
                 time.sleep(0.5)
 
         if d['type'] == 'wait-until':
             relate = {'=':operator.eq, '>':operator.gt, '<':operator.lt}[d['operator']]
             lq = self.app.lq_path(d['setting'])
-            v = self._parce_string_expression(d['value'], lq.dtype)
+            v = self.eval_string(d['value'])
             val = lq.coerce_to_type(v)
             while True:                        
                 if relate(lq.val, val) or self.measure.interrupt_measurement_called:
@@ -751,7 +791,11 @@ class ListItem(QListWidgetItem):
                 if self.measure.interrupt_measurement_called or dt > d['time']:
                     break
                 time.sleep(0.1)
-            
+                pct = 100 * dt / d['time']
+                self.update_text_suffix(f'{int(pct)} %')
+            self.update_text_suffix(f'100 %')
+                
+                
         if d['type'] == 'function':
             s = 'self.app.' + d['function'] + '(' + d['args'] + ')'
             print(s)
@@ -760,16 +804,23 @@ class ListItem(QListWidgetItem):
         if d['type'] == 'interrupt-if':
             relate = {'=':operator.eq, '>':operator.gt, '<':operator.lt}[d['operator']]
             lq = self.app.lq_path(d['setting'])
-            v = self._parce_string_expression(d['value'], lq.dtype)
-            val = lq.coerce_to_type(v)
+            val = lq.coerce_to_type(self.eval_string(d['value']))
             if relate(lq.val, val):
                 self.measure.interrupt()
-
-        if d['type'] == 'pause':
-            self.measure.settings['paused'] = True
+                
+        if d['type'] == 'pause-if':
+            print(d['setting'])
+            if d['setting'] == 'ALWAYS':
+                self.measure.settings['paused'] = True
+            else:                
+                relate = {'=':operator.eq, '>':operator.gt, '<':operator.lt}[d['operator']]
+                lq = self.app.lq_path(d['setting'])
+                val = lq.coerce_to_type(self.eval_string(d['value']))
+                if relate(lq.val, val):            
+                    self.measure.settings['paused'] = True
 
         time.sleep(0.05)
-    
+        
     def reset(self):
         self.update_text_suffix(None)
         pass
@@ -788,33 +839,31 @@ class StartIterationListWidgetItem(ListItem):
         ListItem.update_d(self, d)
         self.lq = self.app.lq_path(d['setting'])
         self.values = d['values']
-        
-    def update_appearance(self, text=None):
-        text_prefix = f'__{self.iter_id}'
-        self.update_text_prefix(text_prefix)
+    
+    def recalc_progress(self):
         pct = 100.0 * (self.idx + 1) / (len(self.values))
         if self.idx >= 0:
             text_suffix = f'({self.values[self.idx]}) - {pct: 1.0f}%'
         else:
             text_suffix = f'{pct: 1.0f}%'
-        self.update_text_suffix(text_suffix)              
-        return ListItem.update_appearance(self, None)
-                
+        self.update_text_suffix(text_suffix)
+                                
     def visit(self):
         self.idx += 1
         if self.idx == len(self.values) - 1: 
             # next time end-iteration is visited the loop breaks
             self.end_iteration_item.break_next = True
         self.lq.update_value(self.values[self.idx])
-        self.update_appearance()
+        self.recalc_progress()
         self.measure.variables.update({f'__{self.iter_id}':self.values[self.idx]})
         self.val = self.values[self.idx]
         
     def reset(self):
         self.idx = -1
-        self.update_appearance()
-                    
+        self.update_text_suffix(None)
+                            
     def set_end_iteration_item(self, end_iteration_item):
+        self.update_text_prefix(f'__{self.iter_id}')
         self.end_iteration_item = end_iteration_item
 
     
@@ -825,18 +874,15 @@ class EndIterationListWidgetItem(ListItem):
         self.break_next = False
         self.start_iteration_item = None
         ListItem.__init__(self, measure=measure, d=d, text=text)
-        
-    def update_appearance(self, text=None):
-        text_prefix = f'__{self.iter_id}'
-        self.update_text_prefix(text_prefix)
+            
+    def recalc_progress(self):
         if self.start_iteration_item:
             pct = 100.0 * (self.start_iteration_item.idx + 1) / (len(self.start_iteration_item.values))
             text_suffix = f'{pct: 1.0f}%'                
-            self.update_text_suffix(text_suffix)              
-        return ListItem.update_appearance(self, None)
+            self.update_text_suffix(text_suffix)
             
     def visit(self):
-        self.update_appearance()
+        self.recalc_progress()
         if self.break_next:
             self.start_iteration_item.reset()
             self.reset()
@@ -847,12 +893,11 @@ class EndIterationListWidgetItem(ListItem):
     def reset(self):
         self.break_next = False
         self.update_text_suffix(None)
-        self.update_appearance()
         
     def set_start_iteration_item(self, start_iteration_item):
         self.start_iteration_item = start_iteration_item 
         self.iter_id = start_iteration_item.iter_id
-        self.update_appearance()
+        self.update_text_prefix(f'__{self.iter_id}')
 
     
 class SweepSequencer(Sequencer):
@@ -887,3 +932,4 @@ class SweepSequencer(Sequencer):
                 # print(self.name, 'current_range_value', x)
                 self.set_progress(100.0 * i / len(self.range.sweep_array))
                 Sequencer.run(self)
+                
