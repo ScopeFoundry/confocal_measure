@@ -57,6 +57,8 @@ class CalibrationSweep(Measurement):
                 self.spec_readout.settings['read_single'] = True
             if 'winspec' in self.camera_readout_measure_name:
                 self.spec_readout.settings['continuous'] = False 
+            if 'andor' in self.camera_readout_measure_name:
+                self.spec_readout.settings['continuous'] = False 
 
             self.set_progress(100*(i+1)/N)
             
@@ -77,12 +79,10 @@ class CalibrationSweep(Measurement):
                 break
 
             if 'acton' in  self.camera_readout_measure_name:
-                self.spec_readout.settings['read_single'] = True
-                
-                
-            self.start_nested_measure_and_wait(self.spec_readout, 
-                                            #start_time=0.1
-                                            )
+                self.spec_readout.settings['read_single'] = True                self.start_nested_measure_and_wait(self.spec_readout)
+            if 'andor' in  self.camera_readout_measure_name:
+                self.start_nested_measure_and_wait(self.spec_readout)
+                print("called nested andor measurement")
             
             time.sleep(0.1)
             
