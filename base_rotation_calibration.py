@@ -28,8 +28,8 @@ class BaseRotationCalibration:
 
     def setup(self):
 
-        self.add_operation("start calibration", self.start_calib)
-        self.add_operation("end calibration", self.end_calibration)
+        self.add_operation("start rotation calibration", self.start_calib)
+        self.add_operation("end rotation calibration", self.end_calibration)
         self.add_operation("rotate", self.rotate)
         self.add_operation("move_to_center", self.move_to_center)
         self.add_operation(
@@ -139,7 +139,6 @@ class BaseRotationCalibration:
             angle_z = self.settings["angle_z"]
         self.jog_rot_z(angle_z)
         x, y, z = self.get_current_stage_position()
-        z = 0
         new_pos = self.get_rotated_stage_position(x, y, z, angle_z)
         self.set_stage_position(new_pos[0], new_pos[1], None)
         print('go around current position new pos', new_pos)
@@ -150,7 +149,8 @@ class BaseRotationCalibration:
         M = self.transformation_matrix(angle_z)
         current_pos = np.array([x, y, z, 1])
         new_pos = M @ current_pos
-        print(new_pos)
+        #print('orig pos', current_pos)
+        #print('new pos', new_pos)
         return new_pos
 
     def generate_stage_positions(self, x, y, z, angle_zs=[0, 1, 2]):

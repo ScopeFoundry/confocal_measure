@@ -94,6 +94,7 @@ class ToupCamSpotOptimizer(ToupCamLiveMeasure):
     
         self.settings.New('fit_gaus', bool, initial=False)
         self.settings.New('inv_FWHM', float, initial = 1.0)
+        self.settings.New('max_val', float, initial= 0.0)
         
         self.settings.New('focus_measure_alg', str, choices=focus_measures_funcs.keys(),
                           initial='None')
@@ -201,7 +202,9 @@ class ToupCamSpotOptimizer(ToupCamLiveMeasure):
 
 
         #Saturation
-        saturation = im.max()/255.0 #Assumes 8bit depth
+        max_val = im.max()
+        self.settings['max_val'] = max_val
+        saturation = max_val/255.0 #Assumes 8bit depth
         if saturation==1:
             text = 'Warning: Camera saturated!'
             color = 'r'
@@ -286,8 +289,6 @@ class ToupCamSpotOptimizer(ToupCamLiveMeasure):
         p0=[y.max(),y.argmax(),10]
         popt,pcov = curve_fit(gaus,x,y,p0=p0)
         return popt #a,mean,sigma 
-
-
 
 
 

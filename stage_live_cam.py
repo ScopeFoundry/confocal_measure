@@ -59,6 +59,7 @@ class StageLiveCam:
         self.plot.scene().sigMouseClicked.connect(self.on_scene_clicked)
         self.graph_layout_eventProxy = EventProxy(self.graph_layout, self.graph_layout_event_filter)
 
+        #flircam already creates crosshairs, having this as well causes view all to not work properly (doesn't center on image)
         self.crosshairs = [pg.InfiniteLine(movable=False, angle=90, pen=(255, 0, 0, 200)),
                            pg.InfiniteLine(movable=False, angle=0, pen=(255, 0, 0, 200))]
         for ch in self.crosshairs:
@@ -77,22 +78,33 @@ class StageLiveCam:
         pass
 
     def set_scale(self):
-        x, y, z = self.get_current_stage_position()
+        #x, y, z = self.get_current_stage_position()
         S = self.settings
         scale = S['img_scale']
         im_aspect = self.img_item.height() / self.img_item.width()
-        self.img_rect = pg.QtCore.QRectF(x - S['center_x'] * scale / 100,
+        '''self.img_rect = pg.QtCore.QRectF(x - S['center_x'] * scale / 100,
                                 y - S['center_y'] * scale * im_aspect / 100,
+                                scale,
+                                scale * im_aspect)'''
+        #next two blocks work for toupcam setup in xfer station
+        self.img_rect = pg.QtCore.QRectF(0 - S['center_x'] * scale / 100,
+                                0 - S['center_y'] * scale * im_aspect / 100,
                                 scale,
                                 scale * im_aspect)
         self.img_item.setRect(self.img_rect)
 
         for ch in self.crosshairs:
-            ch.setPos((x, y))
+            ch.setPos((0, 0))
             ch.setZValue({True:1, False:-1}[self.settings['crosshairs']])
+
+        '''for ch in self.crosshairs:
+            ch.setPos((x, y))
+            ch.setZValue({True:1, False:-1}[self.settings['crosshairs']])'''
 
         if hasattr(self, 'center_roi'):
             self.center_roi.setVisible(False)
+        if hasattr(self, 'roi_label'):
+            self.roi_label.setVisible(False)
 
     def get_image(self):
         img = self.get_rgb_image()
@@ -107,17 +119,39 @@ class StageLiveCam:
         return img
 
     def update_display(self):
+        #toupcam method
+        self.display_update_period = 0.01
+        
         self.img = img = self.get_image()
-        if type(img) == bool:
-            return
 
-        self.img_item.setImage(img)
+        self.img_item.setImage(img, autoLevels=self.settings['auto_level'])
         self.img = img
+        
+        
+        
+        #taken from flircam update display
+        '''self.display_update_period = 0.01
+        self.im = im = self.get_rgb_image()
+        if type(im)==bool:
+            return
+        self.img_item.setImage(np.flip(im.swapaxes(0,1), 0), autoLevels=self.settings['auto_level'])'''
+        
+        
+        
+        
+        #slows down program significantly
+        #if not self.settings['auto_level']:
+        #    self.img_item.setLevels((0, 255))
 
-        if not self.settings['auto_level']:
-            self.img_item.setLevels((0, 255))
-
+        #turned off set_scale because view all won't keep image centered for toupcam
         self.set_scale()
+        
+        '''#because set_scale is off, need to plot crosshairs
+        for ch in self.crosshairs:
+            ch.setPos((self.img_item.width()/2, self.img_item.height()/2))
+            ch.setZValue({True:1, False:-1}[self.settings['crosshairs']])
+        if hasattr(self, 'center_roi'):
+            self.center_roi.setVisible(False)'''
 
         if type(self.status) == dict:
             self.plot.setTitle(**self.status)

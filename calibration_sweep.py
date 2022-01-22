@@ -79,8 +79,7 @@ class CalibrationSweep(Measurement):
                 break
 
             if 'acton' in  self.camera_readout_measure_name:
-                self.spec_readout.settings['read_single'] = True
-                self.start_nested_measure_and_wait(self.spec_readout)
+                self.spec_readout.settings['read_single'] = True                self.start_nested_measure_and_wait(self.spec_readout)
             if 'andor' in  self.camera_readout_measure_name:
                 self.start_nested_measure_and_wait(self.spec_readout)
                 print("called nested andor measurement")
