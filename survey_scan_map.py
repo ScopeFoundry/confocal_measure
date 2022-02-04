@@ -40,11 +40,21 @@ class SurveyScanMap(Measurement):
 
         self.settings.New("camera_exposure", dtype=float, unit="s", spinbox_decimals=6, initial=10e-3, si=True)
 
-        self.settings.New("camera", dtype=str, initial="toupcam", choices=('toupcam', 'flircam', 'genicam'))
+        self.settings.New("camera", dtype=str, initial="flircam", choices=('toupcam', 'flircam', 'genicam'))
 
         self.settings.New('flip_x', dtype=bool)
         self.settings.New('flip_y', dtype=bool)
 
+        self.settings.New('tilt_correction', dtype=bool)
+        self.settings.New('tilt_point1', dtype=float, array=True, initial=[0,0,0])
+        self.settings.New('tilt_point2', dtype=float, array=True, initial=[0,0,0])
+        self.settings.New('tilt_point3', dtype=float, array=True, initial=[0,0,0])
+        
+        self.add_operation('Mark Focus 1', self.mark_tilt_point1)
+        self.add_operation('Mark Focus 2', self.mark_tilt_point2)
+        self.add_operation('Mark Focus 3', self.mark_tilt_point3)
+        
+        self.add_operation('fix focus', self.move_z_tilt)
 
     def setup_figure(self):
         
@@ -77,6 +87,7 @@ class SurveyScanMap(Measurement):
 
         
     def pre_run(self):
+        self.display_update_period = 0.5
         self.plot.clear()
         self.img_items = dict()
 #         for ij, img_item in self.img_items.items():
@@ -167,6 +178,10 @@ class SurveyScanMap(Measurement):
             if time.time() - t_start > 10.0:
                 print("stage took too long to move to start, fail")
                 return
+        if self.settings['tilt_correction']:
+            cstage.settings['speed_z'] = 1.0
+            self.move_z_tilt()
+            time.sleep(0.3)
 
         # Take a snapshot to get pixel size, dimensions and aspect-ratio
         if self.settings['camera'] == 'toupcam':
@@ -261,9 +276,6 @@ class SurveyScanMap(Measurement):
                 while cstage.is_busy_xy():
                     if time.time() - t_start > 1.0:
                         print("stage took too long to move, fail")
-                        break
-    
-                # Move to start of line at full speed
                 cstage.settings['speed_xy'] = 5.0 #mm/s
                 cstage.settings['x_target'] = x0*1e-3
                 while cstage.is_busy_xy():
@@ -272,6 +284,11 @@ class SurveyScanMap(Measurement):
                         break
                 # Settle time
                 time.sleep(0.5)
+                if self.settings['tilt_correction']:
+                    cstage.settings['speed_z'] = 1.0
+                    self.move_z_tilt()
+                    time.sleep(0.5)
+
     
                     
                 # Slow down for stripe scan
@@ -284,7 +301,14 @@ class SurveyScanMap(Measurement):
     
                 # Start X-motion
                 print("starting line", j," at ", x0, "traveling to", x1)
-                cstage.settings['x_target'] = x1*1e-3
+                if self.settings['tilt_correction']:
+                    z1 = self.compute_z_tilt(x1*1e-3, y*1e-3)
+                    cstage.linear_move_abs(x1*1e-3, y*1e-3, z1)
+                    print("z tilt", cstage.settings['z_position'], z1)
+                else:
+                    cstage.settings['x_target'] = x1*1e-3
+                
+                
                 t_start = time.time()
                 
                 if self.settings['camera'] == 'flircam':
@@ -324,6 +348,7 @@ class SurveyScanMap(Measurement):
                     ii0 = int( (x - x0) / um_per_px )
                     if not (0 < ii0 < img_strip.shape[0]):
                         continue
+                    ii1 = ii0 + Nx
                     
                     jj0 = int( (y - y0) / um_per_px )
                     jj1 = jj0 + Ny
@@ -337,8 +362,8 @@ class SurveyScanMap(Measurement):
                         
                     try:
                         clip = 300
-                        self.img_map[ii0+clip:ii0+Nx-clip, jj0:jj1, :] = \
-                            self.im[clip:-clip,:,:]
+                        self.img_map[ii0+clip:ii1-clip, jj0:jj1, :] = \
+                            self.im[clip:-clip,::-1,:]
                     except Exception as err:
                         print(f"skipping image {i} at ({x}{y}). Err: {err}")
 
@@ -368,13 +393,14 @@ class SurveyScanMap(Measurement):
                     for n in range(N, image_i):
                         images_h5[n] = images[n]
                         image_coords_h5[n] = image_coords[n]
-                        image_times_h5[n] = image_times_h5[n]
+                        image_times_h5[n] = image_times[n]
                     
 
                 h5file.flush()
                 
                 # Copy strip to h5    
                 M['image_strips'][j] = self.image_strips[j]
+            M['img_map'] = self.img_map
         finally:
             print("closing h5file", h5file)
             h5file.close()
@@ -389,7 +415,6 @@ class SurveyScanMap(Measurement):
         #return
         t0 = time.time()
         
-        self.display_update_period = 0.5
         if not hasattr(self, 'img_items'):
             self.img_items = dict()
 
@@ -477,7 +502,55 @@ class SurveyScanMap(Measurement):
             [x0, x1,x1,x0, x0], [y0, y0, y1, y1,y0]
             )
 
+    def get_stage_pos_xyz(self):
+        cstage = self.app.hardware['asi_stage']
+        x = cstage.settings['x_position']
+        y = cstage.settings['y_position']
+        z = cstage.settings['z_position']
+        return (x,y,z)
+    
+    def compute_tilt_plane(self):
+        p1 = self.settings['tilt_point1']
+        p2 = self.settings['tilt_point2']
+        p3 = self.settings['tilt_point3']
+        tilt_coords = np.array([p1,p2,p3])
+        flat_coords = tilt_coords.copy()
+        flat_coords[:,2] = 0 # set z=0 for flat plane coords
+        
+        import skimage.transform
+        tf = skimage.transform.estimate_transform(
+            'similarity', flat_coords, tilt_coords)
+        self.tilt_transform = tf
 
+    def mark_tilt_point1(self):
+        self.settings['tilt_point1'] = self.get_stage_pos_xyz()
+        print(self.get_stage_pos_xyz())
+        self.compute_tilt_plane()
+
+    def mark_tilt_point2(self):
+        self.settings['tilt_point2'] = self.get_stage_pos_xyz()
+        self.compute_tilt_plane()
+
+    def mark_tilt_point3(self):
+        self.settings['tilt_point3'] = self.get_stage_pos_xyz()
+        self.compute_tilt_plane()
+        
+    def move_z_tilt(self):
+        tf = self.tilt_transform
+        x,y,z = self.get_stage_pos_xyz()
+        
+        x1,y1,z1,_ = tf.params @ [x,y,0,1]
+        print("move_z_tilt", x,y,z, "-->", x1,y1,z1)
+        
+        if abs(z1-z) < 0.1:
+            cstage = self.app.hardware['asi_stage']
+            cstage.settings['z_target'] = z1
+            
+    def compute_z_tilt(self, x,y):
+        tf = self.tilt_transform        
+        x1,y1,z1,_ = tf.params @ [x,y,0,1]
+        return z1
+        
 
 class SurveyScanMapCalib(Measurement):
     
@@ -584,7 +657,6 @@ class SurveyScanMapCalib(Measurement):
     def update_display(self):
         t0 = time.time()
         
-        self.display_update_period = 0.01
         
         
         if not hasattr(self, 'img_items'):
