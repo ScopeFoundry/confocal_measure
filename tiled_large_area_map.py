@@ -44,7 +44,7 @@ class _TiledLargeAreaMapMeasure(Measurement):
         self.add_operation('Clear All', self.clear_snaps)
         self.add_operation('Snap', self.snap)
 
-        img_scale = self.settings.New("img_scale", dtype=float, unit='um', initial=50.)
+        img_scale = self.settings.New("img_scale", dtype=float, unit='m', si=True, initial=50.e-6)
         img_scale.add_listener(self.on_new_img_scale)
 
         self.settings.New("center_x", dtype=float, unit='%', initial=50)
@@ -71,8 +71,13 @@ class _TiledLargeAreaMapMeasure(Measurement):
         self.img_item = pg.ImageItem()
         self.plot.addItem(self.img_item)
         self.img_item.setZValue(1000)
+        
 
         self.plot.setAspectLocked(lock=True, ratio=1)
+
+
+        self.plot.setLabel('left','Y', 'm')
+        self.plot.setLabel('bottom','X', 'm')
 
         """self.table_view = QtWidgets.QTableView()
         
@@ -108,33 +113,33 @@ class _TiledLargeAreaMapMeasure(Measurement):
         self.set_fine_max_position()
 
     def get_current_coarse_stage_position(self):
-        '''override: return (x,y,z) in um (z can be zero)'''
+        '''override: return (x,y,z) in meters (z can be zero)'''
         return (0, 0, 0)
 
     def set_coarse_stage_position(self, x, y, z=0):
-        '''override! set stage position where x,y,z is in um'''
+        '''override! set stage position where x,y,z is in meters'''
         pass
 
     def get_current_fine_stage_position(self):
-        '''override if applicable: return (x,y,z) in um (z can be zero)'''
+        '''override if applicable: return (x,y,z) in meters (z can be zero)'''
         return (0, 0, 0)
 
     def set_fine_stage_position(self, x, y, z=None):
-        '''override if applicable! set stage position where x,y,z is in um'''
+        '''override if applicable! set stage position where x,y,z is in meters'''
         pass
 
     def set_coarse_position_lqs(self):
-        "Override! set x,y position lq"
+        "Override! set x,y position lq" ## CAREFUL OF UNITS
         self.cstage_x_position = None
         self.cstage_y_position = None
 
     def set_fine_position_lqs(self):
-        "Override! define x,y position lq if applicable"
+        "Override! define x,y position lq if applicable" ## CAREFUL OF UNITS
         self.fstage_x_position = None
         self.fstage_y_position = None
 
     def set_fine_max_position(self):
-        "Override! set fx_max, fy_max in um if applicable"
+        "Override! set fx_max, fy_max in meters if applicable"
         self.fx_max = None
         self.fy_max = None
         
@@ -452,15 +457,17 @@ class _Flircam:
 class _ASIStage:
     
     def get_current_coarse_stage_position(self):
+        # stage in mm -- requires SI meters
         stageS = self.app.hardware["asi_stage"].settings
-        return stageS["x_position"] * 1e3, stageS["y_position"] * 1e3, stageS["z_position"] * 1e3
+        return stageS["x_position"] * 1e-3, stageS["y_position"] * 1e-3, stageS["z_position"] * 1e-3
 
     def set_coarse_stage_position(self, x, y, z=None):
+        # stage in mm -- requires SI meters
         stageS = self.app.hardware["asi_stage"].settings
-        stageS["x_target"] = x * 1e-3
-        stageS["y_target"] = y * 1e-3
+        stageS["x_target"] = x * 1e3
+        stageS["y_target"] = y * 1e3
         if z != None:
-            stageS["z_target"] = z * 1e-3
+            stageS["z_target"] = z * 1e3
 
     def set_coarse_position_lqs(self):
         stageS = self.app.hardware["asi_stage"].settings
@@ -469,16 +476,21 @@ class _ASIStage:
 
 class _MCLASIStage:
 
+    # TODO Check units
+
     def get_current_coarse_stage_position(self):
+        # stage in mm -- requires SI meters
         stageS = self.app.hardware["asi_stage"].settings
-        return stageS["x_position"] * 1e3, stageS["y_position"] * 1e3, stageS["z_position"] * 1e3
+        return stageS["x_position"] * 1e-3, stageS["y_position"] * 1e-3, stageS["z_position"] * 1e-3
 
     def set_coarse_stage_position(self, x, y, z=None):
+        # stage in mm -- requires SI meters
         stageS = self.app.hardware["asi_stage"].settings
-        stageS["x_target"] = x * 1e-3
-        stageS["y_target"] = y * 1e-3
+        stageS["x_target"] = x * 1e3
+        stageS["y_target"] = y * 1e3
         if z != None:
-            stageS["z_target"] = z * 1e-3
+            stageS["z_target"] = z * 1e3
+
 
     def set_coarse_position_lqs(self):
         stageS = self.app.hardware["asi_stage"].settings
@@ -486,13 +498,14 @@ class _MCLASIStage:
         self.cstage_y_position = stageS.y_position
 
     def get_current_fine_stage_position(self):
+        # stage in um -- requires SI meters
         stageS = self.app.hardware["mcl_xyz_stage"].settings
-        return stageS["x_position"], stageS["y_position"], stageS["z_position"]
+        return stageS["x_position"]*1e-6, stageS["y_position"]*1e-6, stageS["z_position"]*1e-6
 
     def set_fine_stage_position(self, x, y, z=None):
         stageS = self.app.hardware["mcl_xyz_stage"].settings
-        stageS["x_target"] = x
-        stageS["y_target"] = y
+        stageS["x_target"] = x*1e6
+        stageS["y_target"] = y*1e6
         if z != None:
             stageS["z_target"] = z
 
@@ -508,16 +521,19 @@ class _MCLASIStage:
 
 class _AttocubeStage:
 
+    # TODO Check units
+    
     def get_current_coarse_stage_position(self):
+        # stage in mm -- requires SI meters
         stageS = self.app.hardware["attocube_xyz_stage"].settings
-        return stageS["x_position"] * 1e3, stageS["y_position"] * 1e3, stageS["z_position"] * 1e3
+        return stageS["x_position"] * 1e-3, stageS["y_position"] * 1e-3, stageS["z_position"] * 1e-3
 
     def set_coarse_stage_position(self, x, y, z=None):
         stageS = self.app.hardware["attocube_xyz_stage"].settings
-        stageS["x_target_position"] = x * 1e-3
-        stageS["y_target_position"] = y * 1e-3
+        stageS["x_target_position"] = x * 1e3
+        stageS["y_target_position"] = y * 1e3
         if z != None:
-            stageS["z_target_position"] = z * 1e-3
+            stageS["z_target_position"] = z * 1e3
 
     def set_coarse_position_lqs(self):
         stageS = self.app.hardware["attocube_xyz_stage"].settings
