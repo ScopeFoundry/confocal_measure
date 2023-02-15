@@ -65,17 +65,21 @@ class StageReferencedPositionMeasure(Measurement):
 
         S.circ_x_pos.connect_lq_math((self.stage.settings.x_position, S.circ_x0), 
                                         lambda x, x0: x-x0)
-        S.circ_y_pos.connect_lq_math((self.stage.settings.x_position, S.circ_y0), 
+        S.circ_y_pos.connect_lq_math((self.stage.settings.y_position, S.circ_y0), 
                                         lambda y, y0: y-y0)
         S.rect_x_pos.connect_lq_math((self.stage.settings.x_position, S.rect_x0), 
                                         lambda x, x0: x-x0)
-        S.rect_y_pos.connect_lq_math((self.stage.settings.x_position, S.rect_y0), 
+        S.rect_y_pos.connect_lq_math((self.stage.settings.y_position, S.rect_y0), 
                                         lambda y, y0: y-y0)
         
         self.add_operation('Clear and Plot', self.clear_and_plot)
         
         for lq in self.settings.as_list():
             lq.add_listener(self.update_display)
+        self.stage.settings.x_position.add_listener(self.update_display)
+        self.stage.settings.y_position.add_listener(self.update_display)
+        
+            
     
     def setup_figure(self):
         S = self.settings
