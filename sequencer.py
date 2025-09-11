@@ -759,7 +759,11 @@ class ListItem(QListWidgetItem):
         if d['type'] == 'update-setting':
             lq = self.app.lq_path(d['setting'])
             v = self.eval_string(d['value'])
-            self.app.lq_path(d['setting']).update_value(v)
+            print(v)
+            try: 
+                self.app.lq_path(d['setting']).update_value(v)
+            except ValueError: 
+                self.app.lq_path(d['setting']).update_value(float(v))
             
         if d['type'] == 'read_from_hardware':
             self.app.lq_path(d['setting']).read_from_hardware()
