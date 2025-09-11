@@ -55,10 +55,10 @@ class ASIHyperSpec2DScan(ASIStage2DScan):
             self.time_array = np.zeros(self.scan_h_positions.shape)
             spec_map_shape = self.scan_shape + self.spec.spectrum.shape
             
-            self.spec_map = np.zeros(spec_map_shape, dtype=np.float)
+            self.spec_map = np.zeros(spec_map_shape, dtype='float')
             if self.settings['save_h5']:
                 self.spec_map_h5 = self.h5_meas_group.create_dataset(
-                                      'spec_map', spec_map_shape, dtype=np.float)
+                                      'spec_map', spec_map_shape, dtype='float')
             else:
                 self.spec_map_h5 = np.zeros(spec_map_shape)
  
