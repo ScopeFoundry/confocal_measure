@@ -47,10 +47,10 @@ class AndorHyperSpec2DScanBase(BaseRaster2DSlowScan):
         if pixel_num == 0:
             self.log.info("pixel 0: creating data arrays")
             spec_map_shape = self.scan_shape + self.andor_ccd_readout.spectra_data.shape
-            
-            self.spec_map = np.zeros(spec_map_shape, dtype=np.float)
+            print(f'spec map shape: {spec_map_shape}')
+            self.spec_map = np.zeros(spec_map_shape, dtype=float)
             self.spec_map_h5 = self.h5_meas_group.create_dataset(
-                                 'spec_map', spec_map_shape, dtype=np.float)
+                                 'spec_map', spec_map_shape, dtype=float)
 
             self.wls = np.array(self.andor_ccd_readout.wls)
             self.h5_meas_group['wls'] = self.wls

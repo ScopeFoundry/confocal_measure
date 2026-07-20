@@ -6,7 +6,7 @@ Created on Jun 24, 2019
 import pyqtgraph as pg
 import numpy as np
 from scipy.optimize import curve_fit
-from scipy import asarray as ar,exp
+from numpy import asarray as ar,exp
 def gaus(x,a,x0,sigma):
     return a*exp(-(x-x0)**2/(2*sigma**2))
 from qtpy import QtCore
@@ -169,6 +169,10 @@ class ToupCamSpotOptimizer(ToupCamLiveMeasure):
         
             
     def update_display(self):
+        # added connection check to prevent crash at startup
+        if not self.app.hardware['toupcam'].settings['connected']:
+            return
+        
         im = np.flip(self.get_rgb_image().swapaxes(0,1),0)
         self.img_item.setImage(im, autoLevels=self.settings['auto_level'])
         if not self.settings['auto_level']:
