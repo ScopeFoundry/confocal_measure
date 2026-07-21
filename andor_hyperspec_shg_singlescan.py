@@ -2,9 +2,9 @@ from confocal_measure.andor_hyperspec_scan import AndorHyperSpec2DScan
 import numpy as np
 
 
-class AndorHyperSpecSHGScan(AndorHyperSpec2DScan):
+class AndorHyperSpecSHGSingleScan(AndorHyperSpec2DScan):
 
-    name = "andor_hyperspec_shg_scan"
+    name = "andor_hyperspec_shg_singlescan"
 
     # mechanical offset for horizontal (0 deg) polarization,
     # calibrated against the half-wave plate mount
